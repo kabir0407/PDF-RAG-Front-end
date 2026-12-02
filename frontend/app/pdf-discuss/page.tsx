@@ -556,10 +556,10 @@ export default function PDFDiscussPage() {
                     </div>
                   ) : (
                     documents.map((doc) => (
-                      <div
+                      <button
                         key={doc.id}
                         onClick={() => handleSelectDoc(doc.id)}
-                        className={`w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors cursor-pointer group/item ${
+                        className={`w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors cursor-pointer ${
                           doc.id === selectedDocId
                             ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/30"
                             : "hover:bg-slate-800/80 text-slate-300"
@@ -579,14 +579,7 @@ export default function PDFDiscussPage() {
                             check_circle
                           </span>
                         )}
-                        <button
-                          onClick={(e) => handleDeleteDocument(e, doc.id)}
-                          className="opacity-0 group-hover/item:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-all"
-                          title="Delete document"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">delete</span>
-                        </button>
-                      </div>
+                      </button>
                     ))
                   )}
                   <div className="mt-2 pt-2 border-t border-slate-800">
@@ -1073,40 +1066,6 @@ export default function PDFDiscussPage() {
                               {currentPageData.title || `Page ${activePage}`}
                             </h2>
                           </div>
-
-                          {/* Extracted Structured Table (if detected) */}
-                          {currentPageData.tableData &&
-                            currentPageData.tableData.headers &&
-                            currentPageData.tableData.headers.length > 0 && (
-                              <div className="mb-6 p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 overflow-x-auto shadow-inner">
-                                <div className="flex items-center gap-2 mb-3 text-xs font-semibold text-cyan-400">
-                                  <span className="material-symbols-outlined text-[16px]">table_chart</span>
-                                  <span>Structured Table Detected on Page {activePage}</span>
-                                </div>
-                                <table className="w-full text-left text-xs border-collapse">
-                                  <thead>
-                                    <tr className="border-b border-slate-700/80 bg-slate-800/50">
-                                      {currentPageData.tableData.headers.map((h, i) => (
-                                        <th key={i} className="py-2.5 px-3 font-semibold text-slate-200">
-                                          {h}
-                                        </th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-800/60">
-                                    {currentPageData.tableData.rows.map((row, rIdx) => (
-                                      <tr key={rIdx} className="hover:bg-slate-800/30 transition-colors">
-                                        {row.map((cell, cIdx) => (
-                                          <td key={cIdx} className="py-2.5 px-3 text-slate-300 font-label-code text-[11px]">
-                                            {cell}
-                                          </td>
-                                        ))}
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
 
                           {/* Real Extracted Paragraphs */}
                           <div className="space-y-4 text-sm leading-relaxed text-slate-300 font-body">
