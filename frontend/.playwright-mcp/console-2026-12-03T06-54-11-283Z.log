@@ -1,0 +1,26 @@
+[    1599ms] [ERROR]  Note that 'script-src' was not explicitly set, so 'default-src' is used as a fallback. @ https://humane-coral-8229.accounts.dev/_next/static/chunks/pages/_app-42b0ef8db77dc315.js?dpl=dpl_DdhxuoFpdQT7WniiUTFPuiSVgrH9:19
+[    1742ms] [WARNING] Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview @ https://humane-coral-8229.accounts.dev/_next/static/chunks/pages/_app-42b0ef8db77dc315.js?dpl=dpl_DdhxuoFpdQT7WniiUTFPuiSVgrH9:15
+[    2573ms] [WARNING] Clerk: Structural CSS detected that may break on updates.
+
+Found:
+  - CSS "body.cl-component"
+  - CSS ".cl-component .button:focus-visible"
+
+These selectors depend on the internal DOM structure of Clerk's components, which may change when Clerk deploys component updates.
+To prevent breaking changes, install @clerk/ui and pass it to ClerkProvider:
+
+  import { ui } from '@clerk/ui'
+  <ClerkProvider ui={ui}>
+
+Learn more: https://clerk.com/docs/reference/components/versioning
+(code=structural_css_pin_clerk_ui) @ https://humane-coral-8229.accounts.dev/_next/static/chunks/pages/_app-42b0ef8db77dc315.js?dpl=dpl_DdhxuoFpdQT7WniiUTFPuiSVgrH9:15
+[    5842ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    6225ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    6603ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7001ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7364ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7704ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com:8443/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7705ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com:18443/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7705ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com:2082/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    7705ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com:992/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/probe:1
+[    8246ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy-p.client.protect.clerk.com/ins_3KmceuBsXpOvhWDZ3c3YbiLjQeL/c/1-euospppdb46mn5bznkhgrgjnlm-tocsyh6ppqd3pgyqtv2oqai7zy/probe:1

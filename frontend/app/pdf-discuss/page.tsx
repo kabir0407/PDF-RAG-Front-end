@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useSyncExternalStore, useCallback } from "react";
 import Link from "next/link";
-import { Show, SignInButton, UserButton, useUser } from "@clerk/nextjs";
+import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
+import FormattedMessage from "../components/FormattedMessage";
 
 // Dynamic Document Definition
 interface DocumentPage {
@@ -21,6 +22,8 @@ interface DocumentData {
   id: string;
   name: string;
   category: string;
+  executiveSummary?: string;
+  keyTakeaways?: string[];
   totalPages: number;
   fileSize: string;
   uploadDate: string;
@@ -39,122 +42,373 @@ interface ChatMessage {
   citationPills?: {
     tag: string;
     page: number;
+    docId?: string;
+    docName?: string;
     textExcerpt: string;
   }[];
   thoughtProcess?: string;
 }
 
+interface SearchResult {
+  text: string;
+  page: number;
+  section: string;
+  score: number;
+}
+
+interface ApiPagePayload {
+  title?: string;
+  text?: string;
+  paragraphs?: string[];
+  tableData?: { headers: string[]; rows: string[][] } | null;
+}
+
+interface ApiDocumentPayload {
+  id: string;
+  name: string;
+  category?: string;
+  executiveSummary?: string;
+  keyTakeaways?: string[];
+  totalPages?: number;
+  fileSize?: string;
+  ragChunks?: number;
+  confidence?: string;
+  samplePrompts?: string[];
+  pages?: Record<string, ApiPagePayload>;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlightedText(text: string, query: string) {
+  const trimmed = query.trim();
+  if (!trimmed) return text;
+  const regex = new RegExp(`(${escapeRegExp(trimmed)})`, "gi");
+  const parts = text.split(regex);
+  return parts.map((part, idx) =>
+    part.toLowerCase() === trimmed.toLowerCase() ? (
+      <mark key={idx} className="bg-amber-400/30 text-amber-100 px-0.5 rounded">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
+
+function mapApiDocument(d: ApiDocumentPayload, uploadDateLabel = "Uploaded File"): DocumentData {
+  return {
+    id: d.id,
+    name: d.name,
+    category: d.category || "Uploaded PDF",
+    executiveSummary: d.executiveSummary || "",
+    keyTakeaways: Array.isArray(d.keyTakeaways) ? d.keyTakeaways : [],
+    totalPages: d.totalPages || 1,
+    fileSize: d.fileSize || "1.0 MB",
+    uploadDate: uploadDateLabel,
+    status: "ready",
+    ragChunks: d.ragChunks ?? 0,
+    // Confidence is real (retrieval-based) or unknown — never a fabricated 99.8%.
+    confidence: d.confidence ? String(d.confidence) : "Not measured",
+    samplePrompts: d.samplePrompts || [
+      "Summarize the key findings of this document",
+      "What are the main numbers, figures, or dates?",
+      "Extract critical obligations, conditions, or risk factors",
+    ],
+    pages: Object.fromEntries(
+      Object.entries(d.pages || {}).map(([k, p]) => [
+        Number(k),
+        {
+          pageNumber: Number(k),
+          title: p.title || `Page ${k}`,
+          text: p.text || "",
+          paragraphs:
+            p.paragraphs && p.paragraphs.length > 0
+              ? p.paragraphs
+              : p.text
+              ? [p.text]
+              : ["No text extracted on this page."],
+          tableData: p.tableData || null,
+          highlightTag: `Ref: P.${k}`,
+          highlightText: p.text ? p.text.slice(0, 80) : undefined,
+        },
+      ])
+    ),
+  };
+}
+
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+const subscribeNoop = () => () => {};
+const getSpeechRecognitionSupport = () => {
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as {
+    SpeechRecognition?: unknown;
+    webkitSpeechRecognition?: unknown;
+  };
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+};
 
 export default function PDFDiscussPage() {
   const { user } = useUser();
+  const { getToken } = useAuth();
+
+  // Authenticated fetch wrapper for the backend (sends Clerk JWT when available).
+  const apiFetch = useCallback(
+    async (url: string, init?: RequestInit): Promise<Response> => {
+      let token: string | null = null;
+      try {
+        token = await getToken();
+      } catch {
+        token = null;
+      }
+      const headers = new Headers(init?.headers);
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      return fetch(url, { ...init, headers });
+    },
+    [getToken]
+  );
 
   // Document Collection State (100% Dynamic, starts empty or loaded from backend)
   const [documents, setDocuments] = useState<DocumentData[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<number>(1);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [activeHighlight, setActiveHighlight] = useState<string | null>(null);
   const [activeCitationJump, setActiveCitationJump] = useState<string | null>(null);
 
   // Layout View Mode: 'split' | 'viewer-focus' | 'chat-focus'
   const [viewMode, setViewMode] = useState<"split" | "viewer-focus" | "chat-focus">("split");
-  // Canvas View Mode: 'text' (parsed layer) | 'native' (embedded PDF file)
-  const [canvasViewMode, setCanvasViewMode] = useState<"text" | "native">("text");
+  // Canvas View Mode: 'native' (embedded PDF viewer) | 'text' (readable text layer)
+  const [canvasViewMode, setCanvasViewMode] = useState<"text" | "native">("native");
+  const [pdfBlobState, setPdfBlobState] = useState<{ docId: string; url: string } | null>(null);
+  const [pdfBlobError, setPdfBlobError] = useState<string | null>(null);
 
   // Sidebar States
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [sidebarTab, setSidebarTab] = useState<"thumbnails" | "outline" | "metadata">("thumbnails");
 
-  // In-Page Search
+  // In-Page & Cross-Page Search
   const [docSearchQuery, setDocSearchQuery] = useState<string>("");
-
-  // Model Selection
-  const [selectedModel, setSelectedModel] = useState<string>("Gemini 3.8 Flash");
-  const [modelDropdownOpen, setModelDropdownOpen] = useState<boolean>(false);
-
-  // Audio Waveform Toggle
-  const [audioModeActive, setAudioModeActive] = useState<boolean>(false);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [isSearchingDoc, setIsSearchingDoc] = useState<boolean>(false);
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState<boolean>(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   // Modals & Upload
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [docMenuOpen, setDocMenuOpen] = useState<boolean>(false);
+  const docDropdownRef = useRef<HTMLDivElement>(null);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [deleteConfirmDoc, setDeleteConfirmDoc] = useState<DocumentData | null>(null);
 
-  // Chat Messages & Streaming
+  // Chat Messages, Multi-PDF Scope & Streaming
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [inputQuestion, setInputQuestion] = useState<string>("");
   const [isAiThinking, setIsAiThinking] = useState<boolean>(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [expandedSourcesMsgId, setExpandedSourcesMsgId] = useState<string | null>(null);
+  const [compareDocIds, setCompareDocIds] = useState<string[]>([]);
+  const [compareMenuOpen, setCompareMenuOpen] = useState<boolean>(false);
+  const compareMenuRef = useRef<HTMLDivElement>(null);
+  // Voice input & Neural Read-aloud
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [loadingVoiceMsgId, setLoadingVoiceMsgId] = useState<string | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const ttsCacheRef = useRef<Map<string, string>>(new Map());
+  const voiceSupported = useSyncExternalStore(
+    subscribeNoop,
+    getSpeechRecognitionSupport,
+    () => false
+  );
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const msgSeqRef = useRef<number>(1);
+  // Cancellation (F9): stop an in-flight stream.
+  const abortRef = useRef<AbortController | null>(null);
+  const cancelKeyRef = useRef<string | null>(null);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
-  // Active Document
+  // Active Document & Multi-Document Chat Scope
   const currentDoc = documents.find((d) => d.id === selectedDocId) || documents[0] || null;
+  const activeChatDocIds = (() => {
+    const validCompare = compareDocIds.filter((id) => documents.some((d) => d.id === id));
+    if (validCompare.length > 0) return validCompare;
+    return currentDoc ? [currentDoc.id] : [];
+  })();
+  const chatScopeKey = [...activeChatDocIds].sort().join(",");
+  const isMultiDocChat = activeChatDocIds.length > 1;
 
-  // 1. Fetch real documents from backend on load
-  const refreshDocuments = async () => {
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/documents`);
-      if (!res.ok) return;
-      const data = await res.json();
+  const activePdfBlobUrl =
+    currentDoc && pdfBlobState?.docId === currentDoc.id ? pdfBlobState.url : null;
 
-      if (data && data.documents && data.documents.length > 0) {
-        const mappedDocs: DocumentData[] = data.documents.map((d: any) => ({
-          id: d.id,
-          name: d.name,
-          category: d.category || "Uploaded PDF",
-          totalPages: d.totalPages || 1,
-          fileSize: d.fileSize || "1.0 MB",
-          uploadDate: "Uploaded File",
-          status: "ready",
-          ragChunks: d.ragChunks || 1,
-          confidence: d.confidence || "99.8%",
-          samplePrompts: d.samplePrompts || [
-            "Summarize the key findings of this document",
-            "What are the main numbers, figures, or dates?",
-            "Extract critical obligations, conditions, or risk factors",
-          ],
-          pages: Object.fromEntries(
-            Object.entries(d.pages || {}).map(([k, p]: any) => [
-              Number(k),
-              {
-                pageNumber: Number(k),
-                title: p.title || `Page ${k}`,
-                text: p.text || "",
-                paragraphs:
-                  p.paragraphs && p.paragraphs.length > 0
-                    ? p.paragraphs
-                    : p.text
-                    ? [p.text]
-                    : ["No text extracted on this page."],
-                tableData: p.tableData || null,
-                highlightTag: `Ref: P.${k}`,
-                highlightText: p.text ? p.text.slice(0, 80) : undefined,
-              },
-            ])
-          ),
-        }));
-
-        setDocuments(mappedDocs);
-        if (!selectedDocId || !mappedDocs.some((d) => d.id === selectedDocId)) {
-          setSelectedDocId(mappedDocs[0].id);
-          setActivePage(1);
-        }
-      } else {
-        setDocuments([]);
-        setSelectedDocId(null);
-      }
-    } catch {
-      // Backend not reached, documents remain empty
-    }
-  };
-
+  // Fetch the active PDF binary with the Clerk JWT so <iframe> and new-tab links work under REQUIRE_AUTH=true.
   useEffect(() => {
-    refreshDocuments();
+    if (!currentDoc) return;
+    const docId = currentDoc.id;
+    let ignore = false;
+    let createdUrl: string | null = null;
+
+    const loadPdfBlob = async () => {
+      try {
+        const res = await apiFetch(`${BACKEND_URL}/api/documents/${docId}/file`);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        if (ignore) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPdfBlobError(null);
+        setPdfBlobState({ docId, url: createdUrl });
+      } catch {
+        if (!ignore) {
+          setPdfBlobError("Unable to load PDF preview.");
+        }
+      }
+    };
+
+    void loadPdfBlob();
+    return () => {
+      ignore = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [currentDoc, apiFetch]);
+
+  // 1. Fetch real documents from backend on load (supporting ?doc=<id> deep-links)
+  useEffect(() => {
+    let ignore = false;
+    const requestedDocId =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("doc")
+        : null;
+
+    const loadDocuments = async () => {
+      try {
+        const res = await apiFetch(`${BACKEND_URL}/api/documents`);
+        if (!res.ok || ignore) return;
+        const data = await res.json();
+        if (ignore) return;
+
+        if (data && data.documents && data.documents.length > 0) {
+          const mappedDocs: DocumentData[] = (data.documents as ApiDocumentPayload[]).map((d) =>
+            mapApiDocument(d, "Uploaded File")
+          );
+          setDocuments(mappedDocs);
+
+          const matchedRequested =
+            requestedDocId && mappedDocs.find((d) => d.id === requestedDocId);
+          if (matchedRequested) {
+            setSelectedDocId(matchedRequested.id);
+            setActivePage(1);
+          } else {
+            setSelectedDocId((prev) =>
+              prev && mappedDocs.some((d) => d.id === prev) ? prev : mappedDocs[0].id
+            );
+          }
+        } else {
+          setDocuments([]);
+          setSelectedDocId(null);
+        }
+      } catch {
+        // Backend not reached, documents remain empty
+      }
+    };
+
+    void loadDocuments();
+    return () => {
+      ignore = true;
+    };
+  }, [apiFetch]);
+
+  // Real backend health (replaces hardcoded "AI Ready"; F15)
+  useEffect(() => {
+    let ignore = false;
+    const checkHealth = async () => {
+      try {
+        const res = await apiFetch(`${BACKEND_URL}/health/ready`);
+        if (!ignore) setBackendOnline(res.ok);
+      } catch {
+        if (!ignore) setBackendOnline(false);
+      }
+    };
+    void checkHealth();
+    const id = setInterval(checkHealth, 15000);
+    return () => {
+      ignore = true;
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Cross-page semantic search via backend
+  useEffect(() => {
+    const query = docSearchQuery.trim();
+    if (!currentDoc || query.length < 2) {
+      return;
+    }
+
+    let ignore = false;
+    const timer = setTimeout(async () => {
+      setIsSearchingDoc(true);
+      try {
+        const res = await apiFetch(
+          `${BACKEND_URL}/api/documents/${currentDoc.id}/search?q=${encodeURIComponent(query)}`
+        );
+        if (!res.ok || ignore) return;
+        const data = await res.json();
+        if (!ignore && Array.isArray(data.results)) {
+          setSearchResults(data.results);
+          setSearchDropdownOpen(true);
+        }
+      } catch {
+        if (!ignore) setSearchResults([]);
+      } finally {
+        if (!ignore) setIsSearchingDoc(false);
+      }
+    }, 300);
+
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [docSearchQuery, currentDoc, apiFetch]);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    if (!searchDropdownOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) {
+        setSearchDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [searchDropdownOpen]);
+
+  // Clean up speech synthesis, neural audio, & microphone on unmount
+  useEffect(() => {
+    const cache = ttsCacheRef.current;
+    return () => {
+      speechRecRef.current?.stop();
+      audioPlayerRef.current?.pause();
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
   }, []);
 
   // Scroll to bottom of chat
@@ -162,114 +416,281 @@ export default function PDFDiscussPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages, isAiThinking]);
 
-  // Handle citation click -> jump to real page
-  const handleCitationClick = (page: number, tag: string) => {
+  // Load persisted chat history whenever active document / multi-PDF scope changes
+  useEffect(() => {
+    if (!chatScopeKey) {
+      return;
+    }
+
+    let ignore = false;
+    const loadHistory = async () => {
+      try {
+        const res = await apiFetch(
+          `${BACKEND_URL}/api/chats?doc_ids=${encodeURIComponent(chatScopeKey)}`
+        );
+        if (!res.ok || ignore) return;
+        const data = await res.json();
+        if (!ignore && Array.isArray(data.messages)) {
+          setChatMessages(data.messages);
+        }
+      } catch {
+        // Ignore network errors while loading saved history
+      }
+    };
+
+    void loadHistory();
+    return () => {
+      ignore = true;
+    };
+  }, [chatScopeKey, apiFetch]);
+
+  // Close multi-PDF selector on outside click
+  useEffect(() => {
+    if (!compareMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (compareMenuRef.current && !compareMenuRef.current.contains(event.target as Node)) {
+        setCompareMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [compareMenuOpen]);
+
+  // Handle citation click -> switch doc if needed and jump to page
+  const handleCitationClick = (page: number, tag: string, docId?: string) => {
+    if (docId && docId !== currentDoc?.id && documents.some((d) => d.id === docId)) {
+      setSelectedDocId(docId);
+    }
     setActivePage(page);
-    setActiveHighlight(tag);
     setActiveCitationJump(tag);
     setTimeout(() => setActiveCitationJump(null), 2500);
+  };
+
+  const stopAllSpeech = () => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current.currentTime = 0;
+      audioPlayerRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  };
+
+  const speakWithBrowserFallback = (msgId: string, rawText: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const plainText = rawText
+      .replace(/\[Page\s+(\d+)\]/gi, "Page $1")
+      .replace(/[*#`_~|>]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const utterance = new SpeechSynthesisUtterance(plainText);
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice =
+      voices.find((v) => /natural|neural|google us english|aria|jenny/i.test(v.name)) ||
+      voices.find((v) => v.lang.startsWith("en"));
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.rate = 1.02;
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleSpeakAnswer = async (msgId: string, rawText: string) => {
+    if (speakingMsgId === msgId) {
+      stopAllSpeech();
+      return;
+    }
+    stopAllSpeech();
+
+    const cachedUrl = ttsCacheRef.current.get(msgId);
+    if (cachedUrl) {
+      const audio = new Audio(cachedUrl);
+      audioPlayerRef.current = audio;
+      audio.onended = () => setSpeakingMsgId(null);
+      audio.onerror = () => setSpeakingMsgId(null);
+      setSpeakingMsgId(msgId);
+      await audio.play().catch(() => setSpeakingMsgId(null));
+      return;
+    }
+
+    setLoadingVoiceMsgId(msgId);
+    try {
+      const formData = new FormData();
+      formData.append("text", rawText);
+      formData.append("voice", "Kore");
+      const res = await apiFetch(`${BACKEND_URL}/api/tts`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        throw new Error(`TTS HTTP ${res.status}`);
+      }
+      const audioBlob = await res.blob();
+      const objectUrl = URL.createObjectURL(audioBlob);
+      ttsCacheRef.current.set(msgId, objectUrl);
+
+      const audio = new Audio(objectUrl);
+      audioPlayerRef.current = audio;
+      audio.onended = () => setSpeakingMsgId(null);
+      audio.onerror = () => setSpeakingMsgId(null);
+      setSpeakingMsgId(msgId);
+      await audio.play();
+    } catch {
+      speakWithBrowserFallback(msgId, rawText);
+    } finally {
+      setLoadingVoiceMsgId(null);
+    }
+  };
+
+  const handleToggleVoiceInput = () => {
+    if (typeof window === "undefined") return;
+    if (isListening) {
+      speechRecRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    type SpeechRecognitionCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+
+    const speechWindow = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) return;
+
+    const recognition = new Recognition();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInputQuestion((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        chatInputRef.current?.focus();
+      }
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+    speechRecRef.current = recognition;
+    setIsListening(true);
+    recognition.start();
   };
 
   // Switch document
   const handleSelectDoc = (docId: string) => {
     setSelectedDocId(docId);
+    setCompareDocIds([]);
     setActivePage(1);
-    setActiveHighlight(null);
-    setChatMessages([]);
+    setExpandedSourcesMsgId(null);
   };
 
-  // Delete Document Handler
-  const handleDeleteDocument = async (e: React.MouseEvent, docId: string) => {
-    e.stopPropagation();
-    if (!confirm("Are you sure you want to delete this document and its vector embeddings?")) return;
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/documents/${docId}`, { method: "DELETE" });
-      if (res.ok) {
-        setDocuments((prev) => {
-          const updated = prev.filter((d) => d.id !== docId);
-          if (selectedDocId === docId) {
-            setSelectedDocId(updated.length > 0 ? updated[0].id : null);
-            setActivePage(1);
-            setChatMessages([]);
-          }
-          return updated;
-        });
+  // Close document selector dropdown on outside click
+  useEffect(() => {
+    if (!docMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (docDropdownRef.current && !docDropdownRef.current.contains(event.target as Node)) {
+        setDocMenuOpen(false);
       }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [docMenuOpen]);
+
+  // Delete Document Handlers
+  const handleRequestDeleteDocument = (e: React.MouseEvent, doc: DocumentData) => {
+    e.stopPropagation();
+    if (deletingDocId === doc.id) return;
+    setDocMenuOpen(false);
+    setDeleteConfirmDoc(doc);
+  };
+
+  const handleConfirmDeleteDocument = async () => {
+    if (!deleteConfirmDoc || deletingDocId) return;
+    const docId = deleteConfirmDoc.id;
+
+    setDeletingDocId(docId);
+    try {
+      const res = await apiFetch(`${BACKEND_URL}/api/documents/${docId}`, { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      const updated = documents.filter((d) => d.id !== docId);
+      setDocuments(updated);
+      if (selectedDocId === docId || currentDoc?.id === docId) {
+        setSelectedDocId(updated.length > 0 ? updated[0].id : null);
+        setActivePage(1);
+        setChatMessages([]);
+      }
+      setDeleteConfirmDoc(null);
     } catch {
-      alert("Failed to delete document from backend.");
+      alert("Could not delete the document. Please try again.");
+    } finally {
+      setDeletingDocId(null);
     }
   };
 
   // Real Upload Handler
   const handleRealUpload = async (file: File) => {
+    if (isUploading) return;
     if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
-      alert("Please select a valid .pdf file.");
+      setUploadError("Please choose a valid PDF (.pdf) file.");
       return;
     }
 
+    setUploadError(null);
     setIsUploading(true);
-    setUploadProgressText("Extracting pages, tables, and indexing into ChromaDB...");
+    setUploadProgressText("Reading your PDF and preparing it for questions...");
 
     try {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch(`${BACKEND_URL}/api/documents/upload`, {
+      const res = await apiFetch(`${BACKEND_URL}/api/documents/upload`, {
         method: "POST",
         body: formData,
       });
 
       if (!res.ok) {
-        throw new Error(`Upload failed with status ${res.status}`);
+        const errData = await res.json().catch(() => null);
+        throw new Error(
+          errData?.detail || "We could not process this PDF right now. Please try again."
+        );
       }
 
       const data = await res.json();
       if (data.status === "success" && data.document) {
-        const d = data.document;
-        const newDoc: DocumentData = {
-          id: d.id,
-          name: d.name,
-          category: d.category || "Uploaded PDF",
-          totalPages: d.totalPages || 1,
-          fileSize: d.fileSize || "< 1 MB",
-          uploadDate: "Just now",
-          status: "ready",
-          ragChunks: d.ragChunks || 1,
-          confidence: "99.8%",
-          samplePrompts: d.samplePrompts || [
-            "Summarize the key findings of this document",
-            "What are the main numbers, figures, or dates?",
-            "Extract critical obligations, conditions, or risk factors",
-          ],
-          pages: Object.fromEntries(
-            Object.entries(d.pages || {}).map(([k, p]: any) => [
-              Number(k),
-              {
-                pageNumber: Number(k),
-                title: p.title || `Page ${k}`,
-                text: p.text || "",
-                paragraphs:
-                  p.paragraphs && p.paragraphs.length > 0
-                    ? p.paragraphs
-                    : p.text
-                    ? [p.text]
-                    : ["No text extracted on this page."],
-                tableData: p.tableData || null,
-                highlightTag: `Ref: P.${k}`,
-                highlightText: p.text ? p.text.slice(0, 80) : undefined,
-              },
-            ])
-          ),
-        };
+        const newDoc = mapApiDocument(data.document as ApiDocumentPayload, "Just now");
 
         setDocuments((prev) => [newDoc, ...prev]);
         setSelectedDocId(newDoc.id);
         setActivePage(1);
+        setCanvasViewMode("native");
+        if (viewMode === "chat-focus") {
+          setViewMode("split");
+        }
         setChatMessages([]);
         setUploadModalOpen(false);
       }
-    } catch (err: any) {
-      alert(`Upload error: ${err.message}. Please verify the backend is running on ${BACKEND_URL}.`);
+    } catch (err: unknown) {
+      const errMessage = err instanceof Error ? err.message : "";
+      const friendlyMessage =
+        errMessage && !errMessage.toLowerCase().includes("failed to fetch")
+          ? errMessage
+          : "Could not reach the document service right now. Please check your connection and try again.";
+      setUploadError(friendlyMessage);
     } finally {
       setIsUploading(false);
       setUploadProgressText("");
@@ -277,28 +698,29 @@ export default function PDFDiscussPage() {
   };
 
   // Real Streaming Chat Handler
-  const handleSendMessage = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!inputQuestion.trim() || isAiThinking || !currentDoc) return;
+  const submitQuestion = async (questionText: string) => {
+    if (!questionText.trim() || isAiThinking || !currentDoc) return;
 
-    const userText = inputQuestion.trim();
+    const userText = questionText.trim();
     setInputQuestion("");
 
-    const userMsgId = `usr-${Date.now()}`;
+    msgSeqRef.current += 1;
+    const seq = msgSeqRef.current;
+    const userMsgId = `usr-${seq}`;
+    const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const newMsg: ChatMessage = {
       id: userMsgId,
       sender: "user",
       text: userText,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: timeLabel,
     };
 
-    const aiMsgId = `ai-${Date.now()}`;
+    const aiMsgId = `ai-${seq}`;
     const pendingAiMsg: ChatMessage = {
       id: aiMsgId,
       sender: "ai",
       text: "",
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      thoughtProcess: `Searching ChromaDB vector index for "${currentDoc.name}"...`,
+      timestamp: timeLabel,
       citationPills: [],
     };
 
@@ -310,34 +732,45 @@ export default function PDFDiscussPage() {
     setChatMessages((prev) => [...prev, newMsg, pendingAiMsg]);
     setIsAiThinking(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    cancelKeyRef.current = null;
+
     try {
       const formData = new FormData();
       formData.append("doc_id", currentDoc.id);
+      formData.append("doc_ids", JSON.stringify(activeChatDocIds));
       formData.append("message", userText);
       formData.append("history", JSON.stringify(previousHistory));
+      formData.append("user_msg_id", userMsgId);
+      formData.append("ai_msg_id", aiMsgId);
+      formData.append("timestamp_label", timeLabel);
 
-      const response = await fetch(`${BACKEND_URL}/api/chat/stream`, {
+      const response = await apiFetch(`${BACKEND_URL}/api/chat/stream`, {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
 
       if (!response.ok || !response.body) {
         throw new Error(`Server returned HTTP ${response.status}`);
       }
 
+      cancelKeyRef.current = response.headers.get("X-Cancel-Key");
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8");
-      let accumulated = "";
+      let sseBuffer = "";
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split("\n\n");
+        sseBuffer += decoder.decode(value, { stream: true });
+        const events = sseBuffer.split("\n\n");
+        sseBuffer = events.pop() ?? "";
 
-        for (const line of lines) {
-          const trimmed = line.trim();
+        for (const eventBlock of events) {
+          const trimmed = eventBlock.trim();
           if (trimmed.startsWith("data: ")) {
             try {
               const data = JSON.parse(trimmed.replace("data: ", ""));
@@ -348,43 +781,73 @@ export default function PDFDiscussPage() {
                       ? {
                           ...m,
                           citationPills: data.citations,
-                          thoughtProcess: `Retrieved ${data.citations.length} grounded chunks with strict zero-hallucination filter.`,
+                          thoughtProcess: `Found ${data.citations.length} relevant ${
+                            data.citations.length === 1 ? "section" : "sections"
+                          }.`,
                         }
                       : m
                   )
                 );
               } else if (data.type === "token") {
-                accumulated += data.token;
+                const tokenText = String(data.token || "");
                 setChatMessages((prev) =>
-                  prev.map((m) => (m.id === aiMsgId ? { ...m, text: accumulated } : m))
+                  prev.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + tokenText } : m))
                 );
               } else if (data.type === "error") {
-                accumulated += `\n\n*(Error: ${data.error})*`;
+                const errText = String(data.error || "");
                 setChatMessages((prev) =>
-                  prev.map((m) => (m.id === aiMsgId ? { ...m, text: accumulated } : m))
+                  prev.map((m) =>
+                    m.id === aiMsgId
+                      ? { ...m, text: m.text ? `${m.text}\n\n${errText}` : errText }
+                      : m
+                  )
                 );
               }
             } catch {
-              // Partial JSON chunk
+              // Ignore malformed SSE payload
             }
           }
         }
       }
-    } catch (err: any) {
-      setChatMessages((prev) =>
-        prev.map((m) =>
-          m.id === aiMsgId
-            ? {
-                ...m,
-                text: `Could not reach the RAG backend service on ${BACKEND_URL}.\n\nPlease ensure your FastAPI server is running with \`uvicorn app.main:app --port 8000\`.`,
-                thoughtProcess: "Connection error.",
-              }
-            : m
-        )
-      );
+    } catch (err) {
+      // AbortError from user-initiated stop is not an error; keep partial text.
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId
+              ? {
+                  ...m,
+                  text: "Unable to reach the document assistant right now. Please check your connection and try again.",
+                  thoughtProcess: "Unable to connect right now.",
+                }
+              : m
+          )
+        );
+      }
     } finally {
+      abortRef.current = null;
+      cancelKeyRef.current = null;
       setIsAiThinking(false);
     }
+  };
+
+  // F9: cancel an in-flight stream (client abort + server cancel).
+  const stopGenerating = async () => {
+    const key = cancelKeyRef.current;
+    try {
+      if (key) {
+        const form = new FormData();
+        form.append("cancel_key", key);
+        await apiFetch(`${BACKEND_URL}/api/chat/cancel`, { method: "POST", body: form }).catch(() => {});
+      }
+    } finally {
+      abortRef.current?.abort();
+    }
+  };
+
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    await submitQuestion(inputQuestion);
   };
 
   // Export handlers
@@ -393,7 +856,7 @@ export default function PDFDiscussPage() {
     const lines = [
       `# Discussion Report: ${currentDoc.name}`,
       `Generated on ${new Date().toLocaleString()}`,
-      `Total Pages: ${currentDoc.totalPages} | Chunks: ${currentDoc.ragChunks}`,
+      `Total Pages: ${currentDoc.totalPages} | Sections: ${currentDoc.ragChunks}`,
       "",
       "---",
       "",
@@ -452,11 +915,14 @@ export default function PDFDiscussPage() {
           paragraphs: ["No text extracted for this page."],
         };
 
-  // Filtered search count
+  // Filtered search count (escaped safely for literal terms)
   const searchMatches =
     docSearchQuery.trim() && currentPageData.text
-      ? (currentPageData.text.toLowerCase().match(new RegExp(docSearchQuery.toLowerCase(), "g")) || [])
-          .length
+      ? (
+          currentPageData.text
+            .toLowerCase()
+            .match(new RegExp(escapeRegExp(docSearchQuery.trim().toLowerCase()), "g")) || []
+        ).length
       : 0;
 
   return (
@@ -527,8 +993,14 @@ export default function PDFDiscussPage() {
               <span className="text-slate-700 hidden sm:inline">/</span>
 
               {/* Dynamic Document Dropdown Pill */}
-              <div className="relative group">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition-colors cursor-pointer">
+              <div className="relative" ref={docDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setDocMenuOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={docMenuOpen}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition-colors cursor-pointer"
+                >
                   <span className="material-symbols-outlined text-indigo-400 text-[18px]">
                     description
                   </span>
@@ -540,64 +1012,99 @@ export default function PDFDiscussPage() {
                       {currentDoc ? `${currentDoc.totalPages} Pages • ${currentDoc.fileSize}` : "Upload a PDF"}
                     </span>
                   </div>
-                  <span className="material-symbols-outlined text-slate-400 text-[16px] group-hover:translate-y-0.5 transition-transform">
+                  <span
+                    className={`material-symbols-outlined text-slate-400 text-[16px] transition-transform ${
+                      docMenuOpen ? "rotate-180" : ""
+                    }`}
+                  >
                     expand_more
                   </span>
-                </div>
+                </button>
 
                 {/* Dropdown Menu */}
-                <div className="absolute top-full left-0 mt-1 w-80 bg-slate-900/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-2 hidden group-hover:block z-50 animate-in fade-in-50">
-                  <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider font-label-code border-b border-slate-800 mb-1">
-                    Your Uploaded Documents
-                  </div>
-                  {documents.length === 0 ? (
-                    <div className="p-3 text-center text-xs text-slate-400">
-                      No documents indexed yet.
-                    </div>
-                  ) : (
-                    documents.map((doc) => (
-                      <button
-                        key={doc.id}
-                        onClick={() => handleSelectDoc(doc.id)}
-                        className={`w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors cursor-pointer ${
-                          doc.id === selectedDocId
-                            ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/30"
-                            : "hover:bg-slate-800/80 text-slate-300"
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-indigo-400 text-[20px]">
-                          article
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium truncate">{doc.name}</div>
-                          <div className="text-[10px] text-slate-400 font-label-code">
-                            {doc.totalPages} pages • {doc.fileSize}
-                          </div>
+                {docMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute top-full left-0 pt-1 w-80 z-50 animate-in fade-in-50"
+                  >
+                    <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-2">
+                      <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider font-label-code border-b border-slate-800 mb-1">
+                        Your Uploaded Documents
+                      </div>
+                      {documents.length === 0 ? (
+                        <div className="p-3 text-center text-xs text-slate-400">
+                          No documents indexed yet.
                         </div>
-                        {doc.id === selectedDocId && (
-                          <span className="material-symbols-outlined text-cyan-400 text-[18px]">
-                            check_circle
-                          </span>
-                        )}
-                      </button>
-                    ))
-                  )}
-                  <div className="mt-2 pt-2 border-t border-slate-800">
-                    <button
-                      onClick={() => setUploadModalOpen(true)}
-                      className="w-full py-2 px-3 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">upload_file</span>
-                      <span>Upload New PDF</span>
-                    </button>
+                      ) : (
+                        documents.map((doc) => (
+                          <div
+                            key={doc.id}
+                            className={`w-full rounded-xl flex items-center gap-1 pr-1.5 transition-colors ${
+                              doc.id === selectedDocId
+                                ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/30"
+                                : "hover:bg-slate-800/80 text-slate-300"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectDoc(doc.id);
+                                setDocMenuOpen(false);
+                              }}
+                              className="flex-1 min-w-0 text-left p-2.5 flex items-center gap-3 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-indigo-400 text-[20px]">
+                                article
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-xs font-medium truncate">{doc.name}</div>
+                                <div className="text-[10px] text-slate-400 font-label-code">
+                                  {doc.totalPages} pages • {doc.fileSize}
+                                </div>
+                              </div>
+                              {doc.id === selectedDocId && (
+                                <span className="material-symbols-outlined text-cyan-400 text-[18px]">
+                                  check_circle
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleRequestDeleteDocument(e, doc)}
+                              disabled={deletingDocId === doc.id}
+                              title={`Delete ${doc.name}`}
+                              aria-label={`Delete ${doc.name}`}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-950/40 disabled:opacity-40 transition-colors cursor-pointer flex-shrink-0"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">
+                                {deletingDocId === doc.id ? "hourglass_top" : "delete"}
+                              </span>
+                            </button>
+                          </div>
+                        ))
+                      )}
+                      <div className="mt-2 pt-2 border-t border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDocMenuOpen(false);
+                            setUploadModalOpen(true);
+                          }}
+                          className="w-full py-2 px-3 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">upload_file</span>
+                          <span>Upload New PDF</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
-              {/* RAG Status */}
+              {/* Assistant Status */}
               <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/40 border border-emerald-800/40 text-[11px] font-label-code text-emerald-400">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>RAG Active</span>
+                <span>{backendOnline === false ? "Offline" : "AI Ready"}</span>
               </div>
             </div>
 
@@ -612,7 +1119,7 @@ export default function PDFDiscussPage() {
                 }`}
               >
                 <span className="material-symbols-outlined text-[16px]">vertical_split</span>
-                <span>Split View</span>
+                <span>Split</span>
               </button>
               <button
                 onClick={() => setViewMode("viewer-focus")}
@@ -623,7 +1130,7 @@ export default function PDFDiscussPage() {
                 }`}
               >
                 <span className="material-symbols-outlined text-[16px]">menu_book</span>
-                <span>Document Focus</span>
+                <span>PDF Only</span>
               </button>
               <button
                 onClick={() => setViewMode("chat-focus")}
@@ -634,57 +1141,18 @@ export default function PDFDiscussPage() {
                 }`}
               >
                 <span className="material-symbols-outlined text-[16px]">forum</span>
-                <span>Discuss Focus</span>
+                <span>Chat Only</span>
               </button>
             </div>
 
             {/* Right Action Icons & User Profile */}
             <div className="flex items-center gap-2.5">
-              {/* Model Picker Pill */}
-              <div className="relative hidden xl:block">
-                <button
-                  onClick={() => setModelDropdownOpen(!modelDropdownOpen)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-300 transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-cyan-400 text-[16px]">
-                    auto_awesome
-                  </span>
-                  <span>{selectedModel}</span>
-                  <span className="material-symbols-outlined text-slate-400 text-[14px]">
-                    arrow_drop_down
-                  </span>
-                </button>
-
-                {modelDropdownOpen && (
-                  <div className="absolute right-0 mt-1 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-xl p-1.5 z-50">
-                    {["Gemini 3.8 Flash", "Gemini 3.5 Flash", "Gemini Flash Latest"].map((model) => (
-                      <button
-                        key={model}
-                        onClick={() => {
-                          setSelectedModel(model);
-                          setModelDropdownOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between cursor-pointer ${
-                          selectedModel === model
-                            ? "bg-indigo-600/20 text-indigo-300"
-                            : "text-slate-300 hover:bg-slate-800"
-                        }`}
-                      >
-                        <span>{model}</span>
-                        {selectedModel === model && (
-                          <span className="material-symbols-outlined text-[14px] text-cyan-400">
-                            check
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* Upload PDF Button */}
               <button
-                onClick={() => setUploadModalOpen(true)}
+                onClick={() => {
+                  setUploadError(null);
+                  setUploadModalOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 text-white font-medium text-xs shadow-md transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">upload_file</span>
@@ -709,6 +1177,20 @@ export default function PDFDiscussPage() {
                 title="Export Conversation"
               >
                 <span className="material-symbols-outlined text-[18px]">ios_share</span>
+              </button>
+
+              {/* Delete Active Document Button */}
+              <button
+                type="button"
+                onClick={(e) => currentDoc && handleRequestDeleteDocument(e, currentDoc)}
+                disabled={!currentDoc || deletingDocId === currentDoc?.id}
+                className="p-2 rounded-xl bg-slate-900 hover:bg-red-950/50 text-slate-300 hover:text-red-400 border border-slate-800 hover:border-red-500/40 disabled:opacity-40 transition-colors cursor-pointer"
+                title={currentDoc ? `Delete ${currentDoc.name}` : "Delete Document"}
+                aria-label="Delete active document"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {currentDoc && deletingDocId === currentDoc.id ? "hourglass_top" : "delete"}
+                </span>
               </button>
 
               {/* User Avatar via Clerk */}
@@ -797,9 +1279,6 @@ export default function PDFDiscussPage() {
                                   key={pageNum}
                                   onClick={() => {
                                     setActivePage(pageNum);
-                                    if (currentDoc.pages[pageNum]?.highlightTag) {
-                                      setActiveHighlight(currentDoc.pages[pageNum].highlightTag!);
-                                    }
                                   }}
                                   className={`p-2 rounded-xl flex flex-col items-center justify-between h-28 border text-left transition-all cursor-pointer relative overflow-hidden group ${
                                     isCurrent
@@ -843,9 +1322,6 @@ export default function PDFDiscussPage() {
                                   key={pNum}
                                   onClick={() => {
                                     setActivePage(pNum);
-                                    if (pageData.highlightTag) {
-                                      setActiveHighlight(pageData.highlightTag);
-                                    }
                                   }}
                                   className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                                     activePage === pNum
@@ -889,15 +1365,15 @@ export default function PDFDiscussPage() {
                                 </span>
                               </div>
                               <div className="flex justify-between text-xs text-slate-400">
-                                <span>Vector Chunks</span>
+                                <span>Indexed Sections</span>
                                 <span className="font-label-code text-cyan-400">
                                   {currentDoc.ragChunks}
                                 </span>
                               </div>
                               <div className="flex justify-between text-xs text-slate-400">
-                                <span>Vector Store</span>
+                                <span>Status</span>
                                 <span className="font-label-code text-purple-300">
-                                  ChromaDB
+                                  Search Ready
                                 </span>
                               </div>
                             </div>
@@ -931,7 +1407,12 @@ export default function PDFDiscussPage() {
                         <div className="flex items-center gap-1 text-xs font-label-code text-slate-300">
                           <span>Page</span>
                           <input
+                            id="doc-page-number"
+                            name="doc-page-number"
+                            aria-label="Current page number"
                             type="number"
+                            min={1}
+                            max={currentDoc.totalPages}
                             value={activePage}
                             onChange={(e) => {
                               const val = parseInt(e.target.value);
@@ -954,52 +1435,136 @@ export default function PDFDiscussPage() {
                         </button>
                       </div>
 
-                      {/* Search In Page */}
-                      <div className="hidden lg:flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-300">
-                        <span className="material-symbols-outlined text-slate-400 text-[16px]">
-                          search
-                        </span>
-                        <input
-                          type="text"
-                          placeholder="Find in page text..."
-                          value={docSearchQuery}
-                          onChange={(e) => setDocSearchQuery(e.target.value)}
-                          className="bg-transparent border-none text-xs text-slate-200 focus:outline-none w-32 xl:w-44 placeholder:text-slate-500"
-                        />
-                        {searchMatches > 0 && (
-                          <span className="text-[10px] font-label-code text-cyan-400">
-                            {searchMatches} matches
+                      {/* Search Across Pages */}
+                      <div className="relative hidden lg:block" ref={searchBoxRef}>
+                        <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-800 focus-within:border-indigo-500 rounded-lg px-2.5 py-1 text-xs text-slate-300">
+                          <span className="material-symbols-outlined text-slate-400 text-[16px]">
+                            search
                           </span>
+                          <input
+                            id="doc-search-input"
+                            name="doc-search-input"
+                            aria-label="Search across document"
+                            type="text"
+                            placeholder="Search document..."
+                            value={docSearchQuery}
+                            onFocus={() => {
+                              if (searchResults.length > 0) setSearchDropdownOpen(true);
+                            }}
+                            onChange={(e) => {
+                              const nextQuery = e.target.value;
+                              setDocSearchQuery(nextQuery);
+                              if (nextQuery.trim().length < 2) {
+                                setSearchResults([]);
+                                setIsSearchingDoc(false);
+                                setSearchDropdownOpen(false);
+                              }
+                            }}
+                            className="bg-transparent border-none text-xs text-slate-200 focus:outline-none w-32 xl:w-44 placeholder:text-slate-500"
+                          />
+                          {isSearchingDoc ? (
+                            <span className="w-3 h-3 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                          ) : searchMatches > 0 ? (
+                            <span className="text-[10px] font-label-code text-cyan-400">
+                              {searchMatches} on page
+                            </span>
+                          ) : null}
+                          {docSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDocSearchQuery("");
+                                setSearchResults([]);
+                                setSearchDropdownOpen(false);
+                              }}
+                              className="text-slate-400 hover:text-white cursor-pointer"
+                              aria-label="Clear search"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">close</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {searchDropdownOpen && searchResults.length > 0 && (
+                          <div className="absolute left-0 top-full mt-1.5 w-80 max-h-72 overflow-y-auto bg-slate-900/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 space-y-1">
+                            <div className="px-2 py-1 text-[10px] font-label-code uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                              Matching Pages ({searchResults.length})
+                            </div>
+                            {searchResults.map((res, rIdx) => (
+                              <button
+                                key={rIdx}
+                                type="button"
+                                onClick={() => {
+                                  setActivePage(res.page);
+                                  setCanvasViewMode("text");
+                                  setSearchDropdownOpen(false);
+                                }}
+                                className="w-full text-left p-2 rounded-xl hover:bg-slate-800/80 transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center justify-between text-[10px] font-label-code text-cyan-400 mb-0.5">
+                                  <span>Page {res.page}</span>
+                                  <span className="text-slate-500">
+                                    {Math.round(res.score * 100)}% match
+                                  </span>
+                                </div>
+                                <div className="text-xs text-slate-300 line-clamp-2">
+                                  {renderHighlightedText(res.text, docSearchQuery)}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
                         )}
                       </div>
 
                       {/* View Layer Switcher & Zoom */}
                       <div className="flex items-center gap-2">
-                        {/* Toggle between Parsed Text and Native Embedded PDF */}
+                        {/* Toggle between PDF Viewer and Readable Text */}
                         <div className="flex items-center bg-slate-900 rounded-lg border border-slate-800 p-0.5">
                           <button
-                            onClick={() => setCanvasViewMode("text")}
-                            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                              canvasViewMode === "text"
-                                ? "bg-indigo-600 text-white"
-                                : "text-slate-400 hover:text-slate-200"
-                            }`}
-                            title="View Extracted Text Layer"
-                          >
-                            Extracted Text
-                          </button>
-                          <button
+                            type="button"
                             onClick={() => setCanvasViewMode("native")}
-                            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                            className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                               canvasViewMode === "native"
                                 ? "bg-indigo-600 text-white"
                                 : "text-slate-400 hover:text-slate-200"
                             }`}
-                            title="View Native PDF Document"
+                            title="View Original PDF"
                           >
-                            Native PDF
+                            PDF View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCanvasViewMode("text")}
+                            className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                              canvasViewMode === "text"
+                                ? "bg-indigo-600 text-white"
+                                : "text-slate-400 hover:text-slate-200"
+                            }`}
+                            title="View Extracted Text"
+                          >
+                            Text View
                           </button>
                         </div>
+
+                        {activePdfBlobUrl ? (
+                          <a
+                            href={`${activePdfBlobUrl}#page=${activePage}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                            title="Open PDF in new tab"
+                            aria-label="Open PDF in new tab"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                          </a>
+                        ) : (
+                          <span
+                            className="p-1.5 rounded-lg text-slate-600 cursor-not-allowed"
+                            title="Loading PDF..."
+                          >
+                            <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                          </span>
+                        )}
 
                         {canvasViewMode === "text" && (
                           <div className="flex items-center gap-1">
@@ -1028,11 +1593,25 @@ export default function PDFDiscussPage() {
                     {/* Canvas Area */}
                     {canvasViewMode === "native" ? (
                       <div className="flex-1 w-full h-full p-2 bg-[#070a12]">
-                        <iframe
-                          src={`${BACKEND_URL}/api/documents/${currentDoc.id}/file#page=${activePage}`}
-                          className="w-full h-full rounded-xl border border-slate-800 shadow-2xl"
-                          title="Native PDF Viewer"
-                        />
+                        {activePdfBlobUrl ? (
+                          <iframe
+                            key={`${currentDoc.id}-${activePage}`}
+                            src={`${activePdfBlobUrl}#page=${activePage}&view=FitH`}
+                            className="w-full h-full rounded-xl border border-slate-800 shadow-2xl bg-white"
+                            title={`PDF Viewer - ${currentDoc.name}`}
+                          />
+                        ) : (
+                          <div className="w-full h-full rounded-xl border border-slate-800 bg-[#0b0f19] flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
+                            {pdfBlobError ? (
+                              <span>{pdfBlobError}</span>
+                            ) : (
+                              <>
+                                <div className="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                                <span>Loading PDF preview...</span>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center bg-[#070a12]/90">
@@ -1073,9 +1652,33 @@ export default function PDFDiscussPage() {
                               currentPageData.paragraphs.map((paragraph, idx) => (
                                 <div
                                   key={idx}
-                                  className="p-3 rounded-xl hover:bg-slate-900/40 transition-all text-slate-300"
+                                  className="group p-3 rounded-xl hover:bg-slate-900/50 border border-transparent hover:border-slate-800/80 transition-all text-slate-300 relative"
                                 >
-                                  <p className="whitespace-pre-wrap">{paragraph}</p>
+                                  <p className="whitespace-pre-wrap">
+                                    {renderHighlightedText(paragraph, docSearchQuery)}
+                                  </p>
+                                  {paragraph !== "No text extracted on this page." && (
+                                    <div className="mt-2 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const snippet = paragraph.slice(0, 180).replace(/\s+/g, " ").trim();
+                                          void submitQuestion(
+                                            `Explain this part from Page ${activePage}: "${snippet}"`
+                                          );
+                                          if (viewMode === "viewer-focus") {
+                                            setViewMode("split");
+                                          }
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700/50 text-[11px] text-indigo-200 hover:text-white cursor-pointer"
+                                      >
+                                        <span className="material-symbols-outlined text-[13px] text-cyan-400">
+                                          auto_awesome
+                                        </span>
+                                        <span>Explain this</span>
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               ))
                             ) : (
@@ -1084,6 +1687,43 @@ export default function PDFDiscussPage() {
                               </div>
                             )}
                           </div>
+
+                          {/* Extracted Table (if present on this page) */}
+                          {currentPageData.tableData &&
+                            currentPageData.tableData.headers.length > 0 && (
+                              <div className="mt-8 rounded-xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+                                <div className="px-4 py-2 bg-slate-900/90 border-b border-slate-800 text-[11px] font-label-code text-cyan-300 flex items-center gap-1.5">
+                                  <span className="material-symbols-outlined text-[15px]">
+                                    table_chart
+                                  </span>
+                                  <span>Extracted Table</span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                      <tr className="border-b border-slate-800 bg-slate-900/50 text-slate-200">
+                                        {currentPageData.tableData.headers.map((header, hIdx) => (
+                                          <th key={hIdx} className="px-3 py-2 font-semibold">
+                                            {header}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-800/70 text-slate-300">
+                                      {currentPageData.tableData.rows.map((row, rIdx) => (
+                                        <tr key={rIdx} className="hover:bg-slate-900/40">
+                                          {currentPageData.tableData!.headers.map((_, cIdx) => (
+                                            <td key={cIdx} className="px-3 py-2">
+                                              {row[cIdx] ?? ""}
+                                            </td>
+                                          ))}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
 
                           {/* Dynamic Footer */}
                           <div className="mt-12 pt-6 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 font-label-code">
@@ -1105,7 +1745,7 @@ export default function PDFDiscussPage() {
                         No Document Loaded
                       </h2>
                       <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-                        Upload any PDF to parse its layout, extract semantic chunks, and discuss it in real time with Gemini RAG.
+                        Upload any PDF to read its pages, explore key details, and ask questions in real time.
                       </p>
                       <button
                         onClick={() => setUploadModalOpen(true)}
@@ -1128,67 +1768,135 @@ export default function PDFDiscussPage() {
                 }`}
               >
                 {/* Header */}
-                <div className="h-12 bg-[#0c101a] border-b border-slate-800 px-4 flex items-center justify-between flex-shrink-0">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></div>
-                    <span className="font-headline-sm text-xs font-bold text-slate-100 truncate max-w-[200px]">
-                      {currentDoc ? currentDoc.name : "PDF Intelligence"}
+                <div className="h-12 bg-[#0c101a] border-b border-slate-800 px-4 flex items-center justify-between flex-shrink-0 gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse flex-shrink-0"></div>
+                    <span className="font-headline-sm text-xs font-bold text-slate-100 truncate max-w-[180px]">
+                      {isMultiDocChat
+                        ? `${activeChatDocIds.length} PDFs Selected`
+                        : currentDoc
+                        ? currentDoc.name
+                        : "Document Assistant"}
                     </span>
-                    <span className="text-[10px] font-label-code px-2 py-0.5 rounded-full bg-indigo-950/60 border border-indigo-700/40 text-indigo-300">
-                      RAG Live
+                    <span className="text-[10px] font-label-code px-2 py-0.5 rounded-full bg-indigo-950/60 border border-indigo-700/40 text-indigo-300 flex-shrink-0">
+                      {backendOnline === false ? "Offline" : "AI Ready"}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {/* Audio Toggle */}
-                    <button
-                      onClick={() => setAudioModeActive(!audioModeActive)}
-                      className={`p-1.5 rounded-lg text-xs flex items-center gap-1 transition-colors cursor-pointer ${
-                        audioModeActive
-                          ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                          : "text-slate-400 hover:text-white hover:bg-slate-800"
-                      }`}
-                      title="Audio Waveform Mode"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">graphic_eq</span>
-                    </button>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {documents.length > 1 && (
+                      <div className="relative" ref={compareMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setCompareMenuOpen((open) => !open)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                            isMultiDocChat
+                              ? "bg-indigo-600/25 border-indigo-500/50 text-indigo-200"
+                              : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white"
+                          }`}
+                          title="Select multiple PDFs to ask across documents"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">
+                            library_books
+                          </span>
+                          <span>
+                            {isMultiDocChat ? `${activeChatDocIds.length} PDFs` : "Compare PDFs"}
+                          </span>
+                        </button>
 
-                    {/* Clear Conversation */}
+                        {compareMenuOpen && (
+                          <div className="absolute right-0 top-full mt-1.5 w-72 bg-slate-900/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 space-y-1">
+                            <div className="px-2 py-1 flex items-center justify-between border-b border-slate-800 mb-1">
+                              <span className="text-[10px] font-label-code uppercase tracking-wider text-slate-400">
+                                Chat Scope
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCompareDocIds(documents.map((d) => d.id));
+                                }}
+                                className="text-[10px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                              >
+                                Select All
+                              </button>
+                            </div>
+                            {documents.map((doc) => {
+                              const checked = activeChatDocIds.includes(doc.id);
+                              return (
+                                <button
+                                  key={doc.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setCompareDocIds((prev) => {
+                                      const base =
+                                        prev.length > 0
+                                          ? prev
+                                          : currentDoc
+                                          ? [currentDoc.id]
+                                          : [];
+                                      if (base.includes(doc.id)) {
+                                        const next = base.filter((id) => id !== doc.id);
+                                        return next.length > 0 ? next : [doc.id];
+                                      }
+                                      return [...base, doc.id];
+                                    });
+                                  }}
+                                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-800/80 flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-[16px] text-indigo-400">
+                                    {checked ? "check_box" : "check_box_outline_blank"}
+                                  </span>
+                                  <span className="truncate flex-1">{doc.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {chatMessages.length > 0 && (
+                      <span className="hidden sm:inline text-[11px] font-label-code text-slate-500 mr-1">
+                        {Math.ceil(chatMessages.length / 2)}{" "}
+                        {Math.ceil(chatMessages.length / 2) === 1 ? "question" : "questions"}
+                      </span>
+                    )}
                     <button
-                      onClick={() => setChatMessages([])}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                      title="Clear Messages"
+                      type="button"
+                      onClick={async () => {
+                        setChatMessages([]);
+                        setExpandedSourcesMsgId(null);
+                        if (chatScopeKey) {
+                          await apiFetch(
+                            `${BACKEND_URL}/api/chats?doc_ids=${encodeURIComponent(chatScopeKey)}`,
+                            { method: "DELETE" }
+                          ).catch(() => {});
+                        }
+                      }}
+                      disabled={chatMessages.length === 0 || isAiThinking}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
+                      title="Start a new conversation"
                     >
-                      <span className="material-symbols-outlined text-[16px]">restart_alt</span>
+                      <span className="material-symbols-outlined text-[15px]">restart_alt</span>
+                      <span>New Chat</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Audio Waves Banner */}
-                {audioModeActive && (
-                  <div className="bg-gradient-to-r from-indigo-950/70 via-cyan-950/60 to-purple-950/70 border-b border-cyan-800/40 px-4 py-2 flex items-center justify-between text-xs">
-                    <span className="text-cyan-300 font-label-code text-[11px] flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[14px] animate-pulse">mic</span>
-                      Voice Synthesis Active
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <span className="w-1 h-3 bg-cyan-400 rounded-full animate-bounce"></span>
-                      <span className="w-1 h-5 bg-indigo-400 rounded-full animate-bounce [animation-delay:0.1s]"></span>
-                      <span className="w-1 h-4 bg-purple-400 rounded-full animate-bounce [animation-delay:0.2s]"></span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Suggested Prompts */}
-                {currentDoc && currentDoc.samplePrompts && (
-                  <div className="px-4 py-2.5 bg-[#090d16]/80 border-b border-slate-800/60 overflow-x-auto flex items-center gap-2 no-scrollbar">
+                {/* Suggested Follow-up Chips (once chat starts) */}
+                {currentDoc && currentDoc.samplePrompts && chatMessages.length > 0 && (
+                  <div className="px-4 py-2 bg-[#090d16]/80 border-b border-slate-800/60 overflow-x-auto flex items-center gap-2 no-scrollbar">
                     <span className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider flex-shrink-0">
-                      Suggested:
+                      Quick ask:
                     </span>
                     {currentDoc.samplePrompts.map((prompt, pIdx) => (
                       <button
                         key={pIdx}
-                        onClick={() => setInputQuestion(prompt)}
+                        type="button"
+                        onClick={() => {
+                          setInputQuestion(prompt);
+                          chatInputRef.current?.focus();
+                        }}
                         className="px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/50 text-[11px] text-slate-300 hover:text-white whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer"
                       >
                         {prompt}
@@ -1198,107 +1906,278 @@ export default function PDFDiscussPage() {
                 )}
 
                 {/* Conversation Feed */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-5">
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
                   {chatMessages.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                      <div className="w-14 h-14 rounded-2xl bg-indigo-950/60 border border-indigo-700/40 flex items-center justify-center text-indigo-400 mb-3 shadow-lg">
-                        <span className="material-symbols-outlined text-3xl">neurology</span>
+                    <div className="h-full flex flex-col items-center justify-center p-4 sm:p-6 text-slate-400">
+                      <div className="w-full max-w-md space-y-4">
+                        <div className="text-center">
+                          <div className="w-12 h-12 rounded-2xl bg-indigo-950/60 border border-indigo-700/40 mx-auto flex items-center justify-center text-indigo-400 mb-3 shadow-lg">
+                            <span className="material-symbols-outlined text-2xl">neurology</span>
+                          </div>
+                          {currentDoc && (
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[10px] font-label-code text-cyan-300 mb-2">
+                              {currentDoc.category}
+                            </span>
+                          )}
+                          <h2 className="font-headline-sm text-base font-semibold text-slate-100 mb-1">
+                            {currentDoc ? `Ask about ${currentDoc.name}` : "No Document Selected"}
+                          </h2>
+                          <p className="text-xs text-slate-400">
+                            {currentDoc
+                              ? "Choose a starter question below or type your own to get clear answers with page links."
+                              : "Upload a PDF to start reading and asking questions."}
+                          </p>
+                        </div>
+
+                        {currentDoc &&
+                          currentDoc.executiveSummary &&
+                          !currentDoc.executiveSummary.startsWith("This document contains") && (
+                            <div className="rounded-2xl p-3.5 bg-slate-900/70 border border-slate-800/90 text-left space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
+                                <span className="material-symbols-outlined text-[15px]">
+                                  summarize
+                                </span>
+                                <span>Document Summary</span>
+                              </div>
+                              <p className="text-xs text-slate-300 leading-relaxed">
+                                {currentDoc.executiveSummary}
+                              </p>
+                            </div>
+                          )}
+
+                        {currentDoc && currentDoc.samplePrompts && (
+                          <div className="space-y-2">
+                            <div className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider px-1">
+                              Suggested Questions
+                            </div>
+                            {currentDoc.samplePrompts.map((prompt, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => submitQuestion(prompt)}
+                                className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/80 hover:bg-indigo-950/50 border border-slate-800 hover:border-indigo-500/50 text-xs text-slate-200 flex items-center justify-between gap-2 transition-all cursor-pointer group"
+                              >
+                                <span className="line-clamp-2">{prompt}</span>
+                                <span className="material-symbols-outlined text-[16px] text-indigo-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0">
+                                  arrow_forward
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="font-headline-sm text-sm font-semibold text-slate-200 mb-1">
-                        {currentDoc ? `Discuss ${currentDoc.name}` : "No Document Selected"}
-                      </div>
-                      <p className="text-xs text-slate-400 max-w-xs mb-4">
-                        {currentDoc
-                          ? "Ask any question below or click a suggested prompt to search with zero hallucinations."
-                          : "Upload a PDF to start analyzing and asking questions."}
-                      </p>
                     </div>
                   ) : (
-                    chatMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${
-                          msg.sender === "user" ? "items-end" : "items-start"
-                        } space-y-1.5`}
-                      >
-                        <div className="flex items-center gap-2 text-[11px] font-label-code text-slate-400 px-1">
-                          <span className="font-semibold text-slate-300">
-                            {msg.sender === "user"
-                              ? user?.firstName || "You"
-                              : "PDF Intelligence Assistant"}
-                          </span>
-                          <span>•</span>
-                          <span>{msg.timestamp}</span>
-                        </div>
+                    chatMessages.map((msg, msgIdx) => {
+                      const isUser = msg.sender === "user";
+                      const sourcesOpen = expandedSourcesMsgId === msg.id;
+                      const prevUserPrompt = !isUser
+                        ? [...chatMessages.slice(0, msgIdx)]
+                            .reverse()
+                            .find((m) => m.sender === "user")?.text
+                        : undefined;
 
+                      return (
                         <div
-                          className={`max-w-[92%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed ${
-                            msg.sender === "user"
-                              ? "bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-tr-sm shadow-md"
-                              : "glass-panel-elevated border border-slate-800 text-slate-200 rounded-tl-sm shadow-xl"
-                          }`}
+                          key={msg.id}
+                          className={`flex flex-col ${
+                            isUser ? "items-end" : "items-start"
+                          } space-y-1.5`}
                         >
-                          {msg.thoughtProcess && (
-                            <div className="mb-3 p-2 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 font-label-code flex items-start gap-1.5">
-                              <span className="material-symbols-outlined text-indigo-400 text-[14px] mt-0.5">
-                                psychology
-                              </span>
-                              <span>{msg.thoughtProcess}</span>
-                            </div>
-                          )}
-
-                          <div className="whitespace-pre-line space-y-2">{msg.text}</div>
-
-                          {/* Dynamic Citations */}
-                          {msg.citationPills && msg.citationPills.length > 0 && (
-                            <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap gap-2 items-center">
-                              <span className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider">
-                                Citations:
-                              </span>
-                              {msg.citationPills.map((cit, cIdx) => (
-                                <button
-                                  key={cIdx}
-                                  onClick={() => handleCitationClick(cit.page, cit.tag)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 hover:border-indigo-400 text-indigo-300 hover:text-white text-[11px] font-label-code transition-all cursor-pointer shadow-sm group"
-                                  title={`Jump to Page ${cit.page}`}
-                                >
-                                  <span className="material-symbols-outlined text-[13px] text-cyan-400 group-hover:scale-110 transition-transform">
-                                    find_in_page
+                          {/* Sender & Timestamp Header */}
+                          <div className="flex items-center justify-between w-full px-1">
+                            {isUser ? (
+                              <div className="ml-auto flex items-center gap-2 text-[11px] font-label-code text-slate-400">
+                                <span>{msg.timestamp}</span>
+                                <span>•</span>
+                                <span className="font-semibold text-slate-200">
+                                  {user?.firstName || "You"}
+                                </span>
+                                <span className="w-5 h-5 rounded-full bg-indigo-600/80 text-white text-[10px] font-bold flex items-center justify-center">
+                                  {(user?.firstName?.[0] || "Y").toUpperCase()}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between w-full">
+                                <div className="flex items-center gap-2 text-[11px] font-label-code text-slate-400">
+                                  <span className="w-5 h-5 rounded-md bg-gradient-to-tr from-indigo-500 to-cyan-400 text-white flex items-center justify-center">
+                                    <span className="material-symbols-outlined text-[13px]">
+                                      auto_awesome
+                                    </span>
                                   </span>
-                                  <span>{cit.tag}</span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
+                                  <span className="font-semibold text-slate-200">
+                                    Document Assistant
+                                  </span>
+                                  <span>•</span>
+                                  <span>{msg.timestamp}</span>
+                                </div>
 
-                  {isAiThinking && (
-                    <div className="flex flex-col items-start space-y-1.5 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-[11px] font-label-code text-slate-400 px-1">
-                        <span className="font-semibold text-slate-300">PDF Intelligence</span>
-                        <span>•</span>
-                        <span>Retrieving chunks...</span>
-                      </div>
-                      <div className="glass-panel rounded-2xl p-4 text-xs text-slate-300 flex items-center gap-3">
-                        <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
-                        <span className="font-label-code text-cyan-400">
-                          Retrieving grounded chunks from ChromaDB vector index...
-                        </span>
-                      </div>
-                    </div>
+                                {msg.text && (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSpeakAnswer(msg.id, msg.text)}
+                                      disabled={loadingVoiceMsgId === msg.id}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 disabled:opacity-60 transition-colors cursor-pointer"
+                                      title={
+                                        loadingVoiceMsgId === msg.id
+                                          ? "Preparing natural voice..."
+                                          : speakingMsgId === msg.id
+                                          ? "Stop reading"
+                                          : "Listen with natural voice"
+                                      }
+                                    >
+                                      <span className="material-symbols-outlined text-[13px]">
+                                        {loadingVoiceMsgId === msg.id
+                                          ? "hourglass_top"
+                                          : speakingMsgId === msg.id
+                                          ? "stop_circle"
+                                          : "volume_up"}
+                                      </span>
+                                      <span>
+                                        {loadingVoiceMsgId === msg.id
+                                          ? "Loading..."
+                                          : speakingMsgId === msg.id
+                                          ? "Stop"
+                                          : "Listen"}
+                                      </span>
+                                    </button>
+                                    {prevUserPrompt && (
+                                      <button
+                                        type="button"
+                                        onClick={() => submitQuestion(prevUserPrompt)}
+                                        disabled={isAiThinking}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 disabled:opacity-40 transition-colors cursor-pointer"
+                                        title="Regenerate answer"
+                                      >
+                                        <span className="material-symbols-outlined text-[13px]">
+                                          refresh
+                                        </span>
+                                        <span>Regenerate</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(msg.text);
+                                        setCopiedMsgId(msg.id);
+                                        setTimeout(() => setCopiedMsgId(null), 2000);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+                                      title="Copy answer"
+                                    >
+                                      <span className="material-symbols-outlined text-[13px]">
+                                        {copiedMsgId === msg.id ? "check" : "content_copy"}
+                                      </span>
+                                      <span>{copiedMsgId === msg.id ? "Copied" : "Copy"}</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Message Bubble / Card */}
+                          <div
+                            className={`rounded-2xl p-4 ${
+                              isUser
+                                ? "max-w-[85%] bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-tr-sm shadow-md text-xs sm:text-sm leading-relaxed"
+                                : "w-full glass-panel-elevated border border-slate-800/90 text-slate-200 rounded-tl-sm shadow-xl"
+                            }`}
+                          >
+                            {msg.text ? (
+                              isUser ? (
+                                <div className="whitespace-pre-line">{msg.text}</div>
+                              ) : (
+                                <FormattedMessage
+                                  text={msg.text}
+                                  onPageClick={(page) => handleCitationClick(page, `Page ${page}`)}
+                                />
+                              )
+                            ) : !isUser && isAiThinking ? (
+                              <div className="flex items-center gap-2.5 text-xs text-slate-300">
+                                <div className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+                                <span>Reading your document...</span>
+                              </div>
+                            ) : null}
+
+                            {/* Friendly Sources Footer */}
+                            {!isUser && msg.citationPills && msg.citationPills.length > 0 && (
+                              <div className="mt-3.5 pt-3 border-t border-slate-800/80 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap gap-1.5 items-center">
+                                    <span className="text-[10px] font-label-code text-slate-400 uppercase tracking-wider mr-0.5">
+                                      Sources:
+                                    </span>
+                                    {msg.citationPills.map((cit, cIdx) => (
+                                      <button
+                                        key={cIdx}
+                                        type="button"
+                                        onClick={() => handleCitationClick(cit.page, cit.tag, cit.docId)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 hover:border-indigo-400 text-indigo-200 hover:text-white text-[11px] font-label-code transition-all cursor-pointer shadow-sm group"
+                                        title={`Jump to ${cit.docName ? `${cit.docName} ` : ""}Page ${cit.page}`}
+                                      >
+                                        <span className="material-symbols-outlined text-[13px] text-cyan-400 group-hover:scale-110 transition-transform">
+                                          find_in_page
+                                        </span>
+                                        <span>{cit.tag}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedSourcesMsgId(sourcesOpen ? null : msg.id)
+                                    }
+                                    className="text-[10px] font-label-code text-slate-400 hover:text-cyan-300 flex items-center gap-0.5 transition-colors cursor-pointer"
+                                  >
+                                    <span>{sourcesOpen ? "Hide excerpts" : "View excerpts"}</span>
+                                    <span className="material-symbols-outlined text-[14px]">
+                                      {sourcesOpen ? "expand_less" : "expand_more"}
+                                    </span>
+                                  </button>
+                                </div>
+
+                                {sourcesOpen && (
+                                  <div className="space-y-1.5 pt-1">
+                                    {msg.citationPills.map((cit, cIdx) => (
+                                      <button
+                                        key={cIdx}
+                                        type="button"
+                                        onClick={() => handleCitationClick(cit.page, cit.tag, cit.docId)}
+                                        className="w-full text-left p-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-900 border border-slate-800/80 transition-colors cursor-pointer"
+                                      >
+                                        <div className="text-[10px] font-label-code text-cyan-400 mb-0.5">
+                                          {cit.docName ? `${cit.docName} • Page ${cit.page}` : cit.tag}
+                                        </div>
+                                        <div className="text-[11px] text-slate-300 line-clamp-2">
+                                          {cit.textExcerpt}
+                                        </div>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
                   )}
 
                   <div ref={messagesEndRef} />
                 </div>
 
                 {/* Input Bar */}
-                <div className="p-4 bg-[#0c101a] border-t border-slate-800">
+                <div className="p-3.5 sm:p-4 bg-[#0c101a] border-t border-slate-800">
                   <form onSubmit={handleSendMessage} className="relative flex flex-col space-y-2">
-                    <div className="relative rounded-2xl bg-slate-900/90 border border-slate-800 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition-all p-2.5">
+                    <div className="relative rounded-2xl bg-slate-900/90 border border-slate-800 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition-all p-3">
                       <textarea
+                        ref={chatInputRef}
+                        id="chat-question-input"
+                        name="chat-question-input"
+                        aria-label="Ask a question about your PDF"
                         value={inputQuestion}
                         onChange={(e) => setInputQuestion(e.target.value)}
                         onKeyDown={(e) => {
@@ -1311,36 +2190,75 @@ export default function PDFDiscussPage() {
                         rows={2}
                         placeholder={
                           currentDoc
-                            ? `Ask anything about ${currentDoc.name}...`
-                            : "Upload a PDF above to ask questions..."
+                            ? `Ask a question about ${currentDoc.name}...`
+                            : "Upload a PDF above to start asking questions..."
                         }
                         className="w-full bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 resize-none focus:outline-none disabled:opacity-50"
                       />
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-                        {currentDoc ? (
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {currentDoc && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInputQuestion((q) =>
+                                  q.trim()
+                                    ? `${q.trim()} (on Page ${activePage}) `
+                                    : `Explain what is on Page ${activePage}`
+                                );
+                                chatInputRef.current?.focus();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800/70 hover:bg-slate-800 text-[11px] flex items-center gap-1 transition-colors cursor-pointer text-slate-300 hover:text-white flex-shrink-0"
+                            >
+                              <span className="material-symbols-outlined text-[13px] text-indigo-400">
+                                bookmark
+                              </span>
+                              <span>Focus Page {activePage}</span>
+                            </button>
+                          )}
+                          {voiceSupported && currentDoc && (
+                            <button
+                              type="button"
+                              onClick={handleToggleVoiceInput}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0 ${
+                                isListening
+                                  ? "bg-red-500/20 border border-red-500/50 text-red-300 animate-pulse"
+                                  : "bg-slate-800/70 hover:bg-slate-800 text-slate-300 hover:text-white"
+                              }`}
+                              title={isListening ? "Stop voice input" : "Ask with voice"}
+                            >
+                              <span className="material-symbols-outlined text-[13px]">
+                                {isListening ? "mic_off" : "mic"}
+                              </span>
+                              <span>{isListening ? "Listening..." : "Voice"}</span>
+                            </button>
+                          )}
+                          <span className="hidden sm:inline text-[10px] text-slate-500 truncate">
+                            Enter to send • Shift+Enter for new line
+                          </span>
+                        </div>
+
+                        {isAiThinking ? (
                           <button
                             type="button"
-                            onClick={() => setInputQuestion((q) => q + ` @Page ${activePage} `)}
-                            className="px-2 py-1 rounded-md hover:bg-slate-800 text-[11px] font-label-code flex items-center gap-1 transition-colors cursor-pointer text-slate-400"
+                            onClick={stopGenerating}
+                            className="px-4 py-1.5 rounded-xl bg-red-600/90 hover:bg-red-500 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer flex-shrink-0"
+                            title="Stop generating"
                           >
-                            <span className="material-symbols-outlined text-[13px] text-indigo-400">
-                              alternate_email
-                            </span>
-                            <span>Cite Page {activePage}</span>
+                            <span>Stop</span>
+                            <span className="material-symbols-outlined text-[15px]">stop_circle</span>
                           </button>
                         ) : (
-                          <div></div>
+                          <button
+                            type="submit"
+                            disabled={!inputQuestion.trim() || !currentDoc}
+                            className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-40 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer flex-shrink-0"
+                          >
+                            <span>Send</span>
+                            <span className="material-symbols-outlined text-[15px]">send</span>
+                          </button>
                         )}
-
-                        <button
-                          type="submit"
-                          disabled={!inputQuestion.trim() || isAiThinking || !currentDoc}
-                          className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-40 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
-                        >
-                          <span>Send</span>
-                          <span className="material-symbols-outlined text-[15px]">send</span>
-                        </button>
                       </div>
                     </div>
                   </form>
@@ -1360,10 +2278,10 @@ export default function PDFDiscussPage() {
                     </div>
                     <div>
                       <h3 className="font-headline-sm text-base font-bold text-slate-100">
-                        Upload Document to RAG Index
+                        Upload PDF Document
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Extract vectors, tables, and structured citations
+                        Prepare your document for instant Q&amp;A and page references
                       </p>
                     </div>
                   </div>
@@ -1377,15 +2295,25 @@ export default function PDFDiscussPage() {
 
                 {/* Hidden File Input */}
                 <input
+                  id="pdf-upload-input"
+                  name="pdf-upload-input"
                   type="file"
                   ref={fileInputRef}
                   accept=".pdf"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = "";
                     if (file) handleRealUpload(file);
                   }}
                 />
+
+                {uploadError && (
+                  <div className="mb-4 p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-red-400 text-[16px]">error</span>
+                    <span>{uploadError}</span>
+                  </div>
+                )}
 
                 {/* Drag & Drop Box */}
                 <div
@@ -1406,10 +2334,10 @@ export default function PDFDiscussPage() {
                     <div className="flex flex-col items-center justify-center space-y-3">
                       <div className="w-12 h-12 border-3 border-indigo-500 border-t-cyan-400 rounded-full animate-spin"></div>
                       <div className="text-sm font-semibold text-cyan-300">
-                        Processing PDF with PyMuPDF &amp; ChromaDB...
+                        Processing your PDF...
                       </div>
                       <p className="text-xs text-slate-400 font-label-code">
-                        {uploadProgressText || "Generating semantic chunks and vector space..."}
+                        {uploadProgressText || "Reading pages and preparing smart search..."}
                       </p>
                     </div>
                   ) : (
@@ -1557,7 +2485,7 @@ export default function PDFDiscussPage() {
                         data_object
                       </span>
                       <span className="font-medium text-slate-200">
-                        JSON Vector Citations &amp; History (.json)
+                        Full Chat &amp; Citations (.json)
                       </span>
                     </div>
                     <span className="text-[10px] font-label-code text-cyan-400 bg-slate-800 px-2 py-0.5 rounded">
@@ -1572,6 +2500,58 @@ export default function PDFDiscussPage() {
                 >
                   Close
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* 6. DELETE CONFIRMATION MODAL */}
+          {deleteConfirmDoc && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
+              <div className="max-w-md w-full bg-[#0e121d] border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+                  <h3 className="font-headline-sm text-base font-bold text-slate-100 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-red-400 text-[20px]">
+                      delete_forever
+                    </span>
+                    <span>Delete Uploaded PDF</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmDoc(null)}
+                    disabled={Boolean(deletingDocId)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">close</span>
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed mb-6">
+                  Are you sure you want to permanently delete{" "}
+                  <span className="text-white font-semibold">{deleteConfirmDoc.name}</span>? This
+                  will remove the file and its saved search data. This action cannot be undone.
+                </p>
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmDoc(null)}
+                    disabled={Boolean(deletingDocId)}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteDocument}
+                    disabled={Boolean(deletingDocId)}
+                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {deletingDocId ? "hourglass_top" : "delete"}
+                    </span>
+                    <span>{deletingDocId ? "Deleting..." : "Delete PDF"}</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

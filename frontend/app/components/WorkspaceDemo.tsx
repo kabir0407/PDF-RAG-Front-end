@@ -1,6 +1,15 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
+
+interface DemoPage {
+  header: string;
+  p1: string;
+  targetSection: string;
+  targetCitation: string;
+  highlightText: string;
+  p2: string;
+}
 
 interface Citation {
   label: string;
@@ -26,9 +35,9 @@ export default function WorkspaceDemo({
 }) {
   const [currentPage, setCurrentPage] = useState<number>(14);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [activeCitationTag, setActiveCitationTag] = useState<string>("p14");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const msgSeqRef = useRef<number>(2);
 
   // Dynamic document content depending on which document is selected
   const docData = useMemo(() => {
@@ -201,7 +210,7 @@ export default function WorkspaceDemo({
   const [isSynthesizing, setIsSynthesizing] = useState(false);
 
   // Current page data fallback
-  const pageContent = (docData.pages as Record<number, any>)[currentPage] || {
+  const pageContent = (docData.pages as unknown as Record<number, DemoPage>)[currentPage] || {
     header: `${docData.title} • Page ${currentPage}`,
     p1: "Document index node traversing semantic text blocks...",
     targetSection: "Vector Segment",
@@ -210,9 +219,9 @@ export default function WorkspaceDemo({
     p2: "Additional paragraphs indexed in the multi-modal vector database with sub-second retrieval latency.",
   };
 
-  const handleCitationClick = (page: number, citationTag: string) => {
+  const handleCitationClick = (page: number, _citationTag: string) => {
+    void _citationTag;
     setCurrentPage(page);
-    setActiveCitationTag(citationTag);
   };
 
   const handleCopy = (id: string, text: string) => {
@@ -226,7 +235,8 @@ export default function WorkspaceDemo({
     if (!text || isSynthesizing) return;
 
     setInputValue("");
-    const userMsgId = Date.now().toString();
+    msgSeqRef.current += 1;
+    const userMsgId = `demo-${msgSeqRef.current}`;
 
     setMessages((prev) => [
       ...prev,
@@ -256,7 +266,6 @@ export default function WorkspaceDemo({
           },
         ];
         setCurrentPage(15);
-        setActiveCitationTag("p15");
       } else if (text.toLowerCase().includes("table") || text.toLowerCase().includes("capex")) {
         aiText = `CapEx allocations in generative AI compute clusters totaled $4.2B, tracked directly in the infrastructure asset schedule.`;
         citations = [
@@ -268,7 +277,6 @@ export default function WorkspaceDemo({
           },
         ];
         setCurrentPage(15);
-        setActiveCitationTag("p15");
       } else {
         aiText = `Cross-referencing verified citations confirms this finding with 99.8% semantic attribution. Exact source coordinates are pinned in the viewer on Page ${currentPage}.`;
         citations = [
@@ -281,10 +289,12 @@ export default function WorkspaceDemo({
         ];
       }
 
+      msgSeqRef.current += 1;
+      const aiMsgId = `demo-${msgSeqRef.current}`;
       setMessages((prev) => [
         ...prev,
         {
-          id: (Date.now() + 1).toString(),
+          id: aiMsgId,
           sender: "ai",
           name: "Neural Synthesizer",
           text: aiText,

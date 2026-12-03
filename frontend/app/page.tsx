@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Show, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
+import WorkspaceDemo from "./components/WorkspaceDemo";
 
 // 3D Canvas visual element
 const ThreeCanvas = dynamic(() => import("./components/ThreeCanvas"), {
@@ -17,7 +19,15 @@ const ThreeCanvas = dynamic(() => import("./components/ThreeCanvas"), {
   ),
 });
 
+const DEMO_DOCS = [
+  { id: "NVIDIA_SEC_10-K_FY2024.pdf", label: "Financial 10-K" },
+  { id: "Attention_Is_All_You_Need.pdf", label: "Research Paper" },
+  { id: "Employment_Agreement.pdf", label: "Legal Contract" },
+];
+
 export default function Home() {
+  const [demoDoc, setDemoDoc] = useState<string>(DEMO_DOCS[0].id);
+
   return (
     <div className="bg-[#090d16] font-body text-slate-100 min-h-screen relative selection:bg-indigo-600 selection:text-white">
       {/* Background Ambient Glows & Dot Grid */}
@@ -117,7 +127,7 @@ export default function Home() {
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 shadow-md backdrop-blur-md mb-6">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
             <span className="font-label-code text-xs text-cyan-300 uppercase tracking-wider font-semibold">
-              v3.4 Deterministic Hybrid RAG Engine Live
+              AI PDF Workspace • Scanned &amp; Searchable PDFs
             </span>
           </div>
 
@@ -129,9 +139,9 @@ export default function Home() {
 
           {/* Subheadline */}
           <p className="font-body-lg text-slate-400 max-w-3xl mb-8 leading-relaxed">
-            Upload financial audits, legal briefs, research papers, or entire
-            textbooks. Ask complex questions, extract verified citations,
-            summarize complex charts, and synthesize insights in seconds.
+            Upload searchable or scanned PDFs, inspect pages inline, search
+            across every page, and chat with one or multiple documents—complete
+            with clickable page sources and natural voice playback.
           </p>
 
           {/* Call to Actions */}
@@ -156,25 +166,25 @@ export default function Home() {
             </a>
           </div>
 
-          {/* Trust Metrics Strip */}
+          {/* Capability Strip */}
           <div className="flex flex-wrap items-center justify-center gap-3 mb-12">
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-label-code text-slate-300">
               <span className="material-symbols-outlined text-cyan-400 text-[16px]">
-                bolt
+                document_scanner
               </span>
-              <span>0.38s Semantic Latency</span>
+              <span>Scanned PDF Vision OCR</span>
             </div>
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-label-code text-slate-300">
               <span className="material-symbols-outlined text-purple-400 text-[16px]">
                 verified_user
               </span>
-              <span>100% Private &amp; SOC2 Certified</span>
+              <span>Private Per-User Workspaces</span>
             </div>
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-label-code text-slate-300">
               <span className="material-symbols-outlined text-indigo-400 text-[16px]">
-                dataset
+                graphic_eq
               </span>
-              <span>Multi-Million Vector Indexing</span>
+              <span>Natural Voice &amp; Multi-PDF Chat</span>
             </div>
           </div>
 
@@ -205,7 +215,47 @@ export default function Home() {
           </div>
         </section>
 
-        {/* COGNITIVE ARCHITECTURE FEATURES */}
+        {/* INTERACTIVE CONSOLE PREVIEW */}
+        <section
+          id="console-preview"
+          className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
+        >
+          <div className="max-w-6xl mx-auto flex flex-col gap-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <span className="font-label-code text-xs text-cyan-400 uppercase tracking-wider block mb-1">
+                  {"// INTERACTIVE CONSOLE"}
+                </span>
+                <h2 className="font-headline-xl text-slate-100 mb-2">
+                  Try the Document Workspace
+                </h2>
+                <p className="font-body-md text-slate-400 max-w-2xl">
+                  Switch between sample documents and click any citation badge to see instant page navigation.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {DEMO_DOCS.map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => setDemoDoc(doc.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                      demoDoc === doc.id
+                        ? "bg-indigo-600 text-white border-indigo-500 shadow-md"
+                        : "bg-slate-900/90 text-slate-300 hover:text-white border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    {doc.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <WorkspaceDemo key={demoDoc} activeDoc={demoDoc} />
+          </div>
+        </section>
+
+        {/* WORKSPACE FEATURES */}
         <section
           id="features"
           className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
@@ -213,18 +263,18 @@ export default function Home() {
           <div className="max-w-6xl mx-auto flex flex-col gap-10">
             <div className="text-center max-w-2xl mx-auto">
               <span className="font-label-code text-xs text-indigo-400 uppercase tracking-wider block mb-1">
-                // COGNITIVE ARCHITECTURE
+                {"// WORKSPACE CAPABILITIES"}
               </span>
               <h2 className="font-headline-xl text-slate-100 mb-3">
-                Engineered for High-Stakes Accuracy
+                Everything Built Into Your PDF Workspace
               </h2>
               <p className="font-body-md text-slate-400">
-                Built for legal analysts, researchers, and engineers where
-                hallucinations cannot be tolerated.
+                Designed for fast reading, accurate answers, and effortless
+                navigation across both digital and scanned PDFs.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {/* Feature 1 */}
               <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 hover:border-cyan-500/40 transition-all shadow-xl flex flex-col justify-between">
                 <div>
@@ -235,26 +285,26 @@ export default function Home() {
                       </span>
                     </div>
                     <span className="font-label-code text-xs text-cyan-300 px-3 py-1 rounded-full bg-slate-800 border border-cyan-500/20">
-                      Deterministic RAG
+                      Page Sources
                     </span>
                   </div>
                   <h3 className="font-headline-lg text-slate-100 mb-2">
-                    Deep Citation Grounding
+                    Inline Viewer &amp; Clickable Citations
                   </h3>
                   <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
-                    Every generated response maps to exact paragraph and table
-                    bounding boxes. Zero hallucinations. Click citations to view
-                    authenticated passages in the native viewer.
+                    Every answer includes clickable page badges and expandable
+                    source excerpts. Jump straight to the exact page in PDF View
+                    or Text View.
                   </p>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-cyan-300">
                   <span className="flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px]">
-                      verified
+                      picture_as_pdf
                     </span>
-                    Attributable Vector Traversal
+                    PDF View &amp; Text View
                   </span>
-                  <span>Sub-second</span>
+                  <span>Live Jump</span>
                 </div>
               </div>
 
@@ -264,30 +314,30 @@ export default function Home() {
                   <div className="flex items-center justify-between mb-4">
                     <div className="w-12 h-12 rounded-xl bg-purple-950/60 border border-purple-500/30 flex items-center justify-center text-purple-400">
                       <span className="material-symbols-outlined text-[26px]">
-                        folder_copy
+                        document_scanner
                       </span>
                     </div>
                     <span className="font-label-code text-xs text-purple-300 px-3 py-1 rounded-full bg-slate-800 border border-purple-500/20">
-                      Multi-Corpus
+                      Vision OCR
                     </span>
                   </div>
                   <h3 className="font-headline-lg text-slate-100 mb-2">
-                    Multi-Document Synthesis
+                    Scanned &amp; Image PDF Support
                   </h3>
                   <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
-                    Chat across dozens of PDFs simultaneously to cross-reference
-                    legal clauses, M&amp;A provisions, or multi-year quarterly
-                    performance without splitting context windows.
+                    Upload scanned certificates, forms, or image-only PDFs.
+                    Automatic Gemini Vision OCR extracts readable text so you
+                    can search and ask questions right away.
                   </p>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-purple-300">
                   <span className="flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px]">
-                      layers
+                      auto_awesome
                     </span>
-                    Up to 500 Files Per Session
+                    Automatic OCR Fallback
                   </span>
-                  <span>Cross-indexed</span>
+                  <span>Ready</span>
                 </div>
               </div>
 
@@ -297,63 +347,129 @@ export default function Home() {
                   <div className="flex items-center justify-between mb-4">
                     <div className="w-12 h-12 rounded-xl bg-indigo-950/60 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
                       <span className="material-symbols-outlined text-[26px]">
-                        functions
+                        library_books
                       </span>
                     </div>
                     <span className="font-label-code text-xs text-indigo-300 px-3 py-1 rounded-full bg-slate-800 border border-indigo-500/20">
-                      Vision OCR 4.0
+                      Compare PDFs
                     </span>
                   </div>
                   <h3 className="font-headline-lg text-slate-100 mb-2">
-                    LaTeX Math &amp; Complex Tables
+                    Multi-Document Conversations
                   </h3>
                   <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
-                    Native multi-modal transformers extract balance sheets,
-                    mathematical LaTeX notation, and schematic tables without
-                    column transposition or blur.
+                    Select one or multiple uploaded PDFs to compare details
+                    across files in a single chat, with source badges that
+                    switch directly to the right document and page.
                   </p>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-indigo-300">
                   <span className="flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px]">
-                      data_table
+                      layers
                     </span>
-                    Markdown &amp; LaTeX Autorender
+                    Cross-Document Sources
                   </span>
-                  <span>Precision OCR</span>
+                  <span>Multi-PDF</span>
                 </div>
               </div>
 
               {/* Feature 4 */}
+              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 hover:border-cyan-500/40 transition-all shadow-xl flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 rounded-xl bg-cyan-950/60 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+                      <span className="material-symbols-outlined text-[26px]">
+                        search
+                      </span>
+                    </div>
+                    <span className="font-label-code text-xs text-cyan-300 px-3 py-1 rounded-full bg-slate-800 border border-cyan-500/20">
+                      Smart Search
+                    </span>
+                  </div>
+                  <h3 className="font-headline-lg text-slate-100 mb-2">
+                    Cross-Page Search &amp; Tables
+                  </h3>
+                  <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
+                    Search across every page with relevance scores, jump to
+                    matching passages with highlighted terms, and view extracted
+                    tables cleanly in Text View.
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-cyan-300">
+                  <span className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[15px]">
+                      table_chart
+                    </span>
+                    Table &amp; Term Highlighting
+                  </span>
+                  <span>All Pages</span>
+                </div>
+              </div>
+
+              {/* Feature 5 */}
+              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 hover:border-purple-500/40 transition-all shadow-xl flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 rounded-xl bg-purple-950/60 border border-purple-500/30 flex items-center justify-center text-purple-400">
+                      <span className="material-symbols-outlined text-[26px]">
+                        volume_up
+                      </span>
+                    </div>
+                    <span className="font-label-code text-xs text-purple-300 px-3 py-1 rounded-full bg-slate-800 border border-purple-500/20">
+                      Neural Voice
+                    </span>
+                  </div>
+                  <h3 className="font-headline-lg text-slate-100 mb-2">
+                    Human-Like Voice &amp; Mic Input
+                  </h3>
+                  <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
+                    Click Listen on any answer to hear natural neural speech
+                    with instant replay caching, or use your microphone to
+                    dictate questions hands-free.
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-purple-300">
+                  <span className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[15px]">
+                      mic
+                    </span>
+                    Listen &amp; Voice Dictation
+                  </span>
+                  <span>Natural Audio</span>
+                </div>
+              </div>
+
+              {/* Feature 6 */}
               <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 hover:border-slate-600 transition-all shadow-xl flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-4">
                     <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-200">
                       <span className="material-symbols-outlined text-[26px]">
-                        security
+                        lock
                       </span>
                     </div>
                     <span className="font-label-code text-xs text-slate-300 px-3 py-1 rounded-full bg-slate-800 border border-slate-700">
-                      Zero Retention
+                      Clerk Auth
                     </span>
                   </div>
                   <h3 className="font-headline-lg text-slate-100 mb-2">
-                    Enterprise Data Isolation
+                    Saved History, Share &amp; Export
                   </h3>
                   <p className="font-body-md text-slate-400 mb-5 leading-relaxed">
-                    Your proprietary files and conversations are never utilized
-                    to train foundation models. Governed with AES-256 in transit
-                    and rest with zero customer data retention defaults.
+                    Every account has an isolated document library and saved
+                    conversation history. Copy, regenerate, share deep links, or
+                    export chats to Markdown and JSON.
                   </p>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between font-label-code text-xs text-slate-400">
                   <span className="flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px]">
-                      shield
+                      download
                     </span>
-                    SOC-2 Type II • HIPAA • GDPR
+                    Per-User Isolation &amp; Export
                   </span>
-                  <span>Encrypted</span>
+                  <span>.md / .json</span>
                 </div>
               </div>
             </div>
@@ -368,7 +484,7 @@ export default function Home() {
           <div className="max-w-6xl mx-auto flex flex-col gap-12">
             <div className="text-center max-w-2xl mx-auto">
               <span className="font-label-code text-xs text-purple-400 uppercase tracking-wider block mb-1">
-                // PROCESSING LIFECYCLE
+                {"// PROCESSING LIFECYCLE"}
               </span>
               <h2 className="font-headline-xl text-slate-100 mb-3">
                 From Raw PDF to Verified Answers
@@ -392,16 +508,16 @@ export default function Home() {
                     </span>
                   </div>
                   <h3 className="font-headline-md text-slate-100 mb-2">
-                    Ingest &amp; Vectorize
+                    Upload Any PDF
                   </h3>
                   <p className="font-body-sm text-slate-400 leading-relaxed">
-                    Connect documents via API or batch import. Automatic
-                    hierarchical parsing partitions text, tabular data, and
-                    diagrams into indexed multi-modal embeddings.
+                    Drop in standard or scanned PDFs up to 100 MB. Pages,
+                    tables, and images are automatically extracted, OCR-processed
+                    if needed, and summarized.
                   </p>
                 </div>
                 <div className="mt-6 pt-3 font-label-code text-xs text-indigo-400 flex items-center gap-1 border-t border-slate-800">
-                  <span>Automatic Layout Analysis</span>
+                  <span>Text, Tables &amp; Vision OCR</span>
                   <span className="material-symbols-outlined text-[15px]">
                     arrow_forward
                   </span>
@@ -418,16 +534,16 @@ export default function Home() {
                     <span className="material-symbols-outlined">chat</span>
                   </div>
                   <h3 className="font-headline-md text-slate-100 mb-2">
-                    Ask Naturally
+                    Ask &amp; Compare Naturally
                   </h3>
                   <p className="font-body-sm text-slate-400 leading-relaxed">
-                    Prompt with nuanced inquiries, demand executive summaries,
-                    or probe cross-chapter dependencies using conversational
-                    natural language.
+                    Pick a suggested question, type or speak with voice input,
+                    click &ldquo;Explain this&rdquo; on any paragraph, or compare
+                    multiple PDFs at once.
                   </p>
                 </div>
                 <div className="mt-6 pt-3 font-label-code text-xs text-purple-400 flex items-center gap-1 border-t border-slate-800">
-                  <span>Cross-Document Semantic Retrieval</span>
+                  <span>Single or Multi-PDF Q&amp;A</span>
                   <span className="material-symbols-outlined text-[15px]">
                     arrow_forward
                   </span>
@@ -444,16 +560,16 @@ export default function Home() {
                     <span className="material-symbols-outlined">task_alt</span>
                   </div>
                   <h3 className="font-headline-md text-slate-100 mb-2">
-                    Verify &amp; Export
+                    Verify, Listen &amp; Export
                   </h3>
                   <p className="font-body-sm text-slate-400 leading-relaxed">
-                    Click interactive citations to inspect authentic passages.
-                    Export structured answers, synthesis tables, and memos to
-                    Notion, Markdown, or Word.
+                    Jump directly to cited pages in the inline PDF viewer,
+                    listen to answers in a natural voice, or export your saved
+                    discussion to Markdown and JSON.
                   </p>
                 </div>
                 <div className="mt-6 pt-3 font-label-code text-xs text-cyan-400 flex items-center gap-1 border-t border-slate-800">
-                  <span>Sync to Markdown, Docx, Notion</span>
+                  <span>Markdown &amp; JSON Export</span>
                   <span className="material-symbols-outlined text-[15px]">
                     check
                   </span>
@@ -463,202 +579,147 @@ export default function Home() {
           </div>
         </section>
 
-        {/* PRICING PLANS */}
+        {/* WORKSPACE ACCESS & PLANS */}
         <section
           id="pricing"
           className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
         >
-          <div className="max-w-6xl mx-auto flex flex-col gap-10">
+          <div className="max-w-5xl mx-auto flex flex-col gap-10">
             <div className="text-center max-w-xl mx-auto">
               <span className="font-label-code text-xs text-cyan-400 uppercase tracking-wider block mb-1">
-                // TRANSPARENT TIERS
+                {"// WORKSPACE ACCESS"}
               </span>
               <h2 className="font-headline-xl text-slate-100 mb-3">
-                Predictable Scaling Plans
+                Start Free, Scale Anytime
               </h2>
               <p className="font-body-md text-slate-400 mb-4">
-                Flexible tiers for individual research and high-volume
-                enterprise teams.
+                Every core workspace feature is included out of the box with
+                private per-user authentication.
               </p>
             </div>
 
-            {/* Pricing Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-              {/* Starter Tier */}
-              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 flex flex-col justify-between shadow-lg">
+            {/* Plan Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+              {/* Included Workspace Tier */}
+              <div className="rounded-2xl p-6 bg-slate-900 border-2 border-indigo-500/80 flex flex-col justify-between shadow-2xl relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 text-slate-950 font-label-code text-[11px] font-bold uppercase tracking-wider shadow-md">
+                  Included Now
+                </div>
                 <div>
-                  <div className="flex justify-between items-center mb-3">
+                  <div className="flex justify-between items-center mb-3 pt-2">
                     <span className="font-headline-md text-slate-100">
-                      Starter
+                      Personal Workspace
                     </span>
-                    <span className="px-2.5 py-0.5 rounded bg-slate-800 font-label-code text-xs text-slate-400">
-                      Free Forever
+                    <span className="px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 font-label-code text-xs border border-indigo-500/30">
+                      Full Feature Set
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1 mb-4">
                     <span className="font-display-hero text-slate-100">$0</span>
                     <span className="text-xs text-slate-500 font-label-code">
-                      /month
+                      /free tier
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mb-6">
-                    Essential synthesis for individual research and casual
-                    reading.
+                    Everything you need to read, search, listen to, and discuss
+                    your PDFs privately.
                   </p>
                   <ul className="space-y-3 text-xs text-slate-300">
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Up to 5 PDFs / month (max 30MB)
+                      Upload searchable or scanned PDFs (up to 100 MB)
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Single-document chat mode
+                      Single &amp; multi-document Compare PDFs chat
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Instant page jump citations
+                      Inline PDF View, Text View &amp; extracted tables
                     </li>
-                    <li className="flex items-center gap-2 text-slate-600">
-                      <span className="material-symbols-outlined text-[17px]">
-                        close
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
+                        check
                       </span>
-                      Multi-document synthesis
+                      Natural neural voice playback &amp; microphone dictation
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
+                        check
+                      </span>
+                      Saved chat history, share links &amp; .md / .json export
                     </li>
                   </ul>
                 </div>
-                <a
-                  href="#pricing"
-                  className="mt-8 w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold text-center transition-colors border border-slate-700"
+                <Link
+                  href="/pdf-discuss"
+                  className="mt-8 w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:opacity-95 text-white text-xs font-semibold text-center shadow-lg transition-all"
                 >
-                  Get Started Free
-                </a>
+                  Open PDF Discuss Workspace
+                </Link>
               </div>
 
-              {/* Pro Tier (Highlighted) */}
-              <div className="rounded-2xl p-6 bg-slate-900 border-2 border-indigo-500/80 flex flex-col justify-between shadow-2xl relative transform lg:-translate-y-2">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 text-slate-950 font-label-code text-[11px] font-bold uppercase tracking-wider shadow-md">
-                  Most Popular
-                </div>
+              {/* Self-Hosted Tier */}
+              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 flex flex-col justify-between shadow-lg">
                 <div>
                   <div className="flex justify-between items-center mb-3 pt-2">
                     <span className="font-headline-md text-slate-100">
-                      Professional
+                      Self-Hosted Stack
                     </span>
-                    <span className="px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 font-label-code text-xs border border-indigo-500/30">
-                      Full Suite
+                    <span className="px-2.5 py-0.5 rounded bg-slate-800 font-label-code text-xs text-slate-300">
+                      Your Own Keys
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1 mb-4">
                     <span className="font-display-hero text-slate-100">
-                      $19
+                      BYO
                     </span>
                     <span className="text-xs text-slate-500 font-label-code">
-                      /month
+                      /API keys
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mb-6">
-                    Unlimited cognitive throughput for analysts, developers, and
-                    researchers.
+                    Run the Next.js frontend and FastAPI + ChromaDB backend on
+                    your own infrastructure.
                   </p>
                   <ul className="space-y-3 text-xs text-slate-300">
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      <strong>Unlimited</strong> documents (up to 200MB each)
+                      Bring your own Google Gemini API key
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Multi-document cross-synthesis (50 files/query)
+                      Clerk JWT verification &amp; per-user SQLite isolation
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Advanced Vision OCR &amp; LaTeX parsing
+                      Docker-ready FastAPI backend + persistent ChromaDB
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="material-symbols-outlined text-cyan-400 text-[17px]">
                         check
                       </span>
-                      Export to Notion, Markdown &amp; Word
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Priority semantic GPU compute
+                      Full control over uploaded files &amp; retention rules
                     </li>
                   </ul>
                 </div>
                 <a
-                  href="#pricing"
-                  className="mt-8 w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:opacity-95 text-white text-xs font-semibold text-center shadow-lg transition-all"
-                >
-                  Start 7-Day Free Trial
-                </a>
-              </div>
-
-              {/* Enterprise Tier */}
-              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 flex flex-col justify-between shadow-lg">
-                <div>
-                  <div className="flex justify-between items-center mb-3">
-                    <span className="font-headline-md text-slate-100">
-                      Enterprise
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded bg-slate-800 font-label-code text-xs text-cyan-400">
-                      Dedicated
-                    </span>
-                  </div>
-                  <div className="flex items-baseline gap-1 mb-4">
-                    <span className="font-display-hero text-slate-100">
-                      Custom
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 mb-6">
-                    Custom deployments with VPC isolation, SSO, and dedicated
-                    SLA guarantees.
-                  </p>
-                  <ul className="space-y-3 text-xs text-slate-300">
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Dedicated VPC &amp; On-premise deployment
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Custom fine-tuned domain embeddings
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      SAML SSO, SCIM &amp; Audit logging
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Dedicated Technical Account Manager
-                    </li>
-                  </ul>
-                </div>
-                <a
-                  href="#pricing"
+                  href="#console-preview"
                   className="mt-8 w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold text-center transition-colors border border-slate-700"
                 >
-                  Contact Enterprise Sales
+                  Try Interactive Preview
                 </a>
               </div>
             </div>
@@ -669,24 +730,24 @@ export default function Home() {
         <section className="w-full px-4 sm:px-8 lg:px-12 py-16">
           <div className="max-w-5xl mx-auto rounded-3xl p-8 sm:p-12 bg-gradient-to-br from-indigo-950/80 via-slate-900 to-cyan-950/80 border border-indigo-500/30 shadow-2xl relative overflow-hidden text-center flex flex-col items-center">
             <span className="font-label-code text-xs text-cyan-400 uppercase tracking-wider mb-2 block font-semibold">
-              // ACCELERATE YOUR ANALYSIS
+              {"// START READING SMARTER"}
             </span>
             <h2 className="font-headline-xl text-slate-100 max-w-2xl mb-4">
-              Ready to Chat With Your Knowledge Base?
+              Ready to Chat With Your PDFs?
             </h2>
             <p className="text-sm text-slate-300 max-w-xl mb-8 leading-relaxed">
-              Join thousands of researchers and analysts saving hours every week
-              with verified citation grounding.
+              Upload a document, explore pages with cross-page search, and get
+              verified answers with natural voice playback.
             </p>
-            <a
-              href="#pricing"
+            <Link
+              href="/pdf-discuss"
               className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-400 text-slate-950 font-semibold text-sm shadow-xl hover:opacity-95 transition-all cursor-pointer transform hover:-translate-y-0.5"
             >
-              <span>Get Started Now</span>
+              <span>Launch PDF Discuss</span>
               <span className="material-symbols-outlined text-[18px]">
                 arrow_forward
               </span>
-            </a>
+            </Link>
           </div>
         </section>
       </main>
@@ -707,26 +768,26 @@ export default function Home() {
                 </span>
               </div>
               <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
-                Hyper-focused neural workspace for mission-critical document
-                synthesis, conversational intelligence, and rapid cross-citation
-                analytics.
+                AI workspace for reading, searching, listening to, and
+                discussing searchable or scanned PDFs with clickable page
+                sources.
               </p>
-              <div className="flex items-center gap-2 pt-2">
+              <div className="flex flex-wrap items-center gap-2 pt-2">
                 <span className="px-2.5 py-0.5 bg-slate-900 border border-slate-800 rounded font-label-code text-[10px] text-cyan-400">
-                  SOC-2 TYPE II
+                  GEMINI OCR &amp; TTS
                 </span>
                 <span className="px-2.5 py-0.5 bg-slate-900 border border-slate-800 rounded font-label-code text-[10px] text-purple-400">
-                  GDPR READY
+                  CLERK AUTH
                 </span>
                 <span className="px-2.5 py-0.5 bg-slate-900 border border-slate-800 rounded font-label-code text-[10px] text-slate-400">
-                  ISO 27001
+                  PER-USER ISOLATION
                 </span>
               </div>
             </div>
 
             <div className="flex flex-col gap-2">
               <span className="font-semibold text-xs text-slate-200 uppercase tracking-wider font-label-code">
-                Platform
+                Workspace
               </span>
               <a
                 href="#stage-3d"
@@ -738,53 +799,53 @@ export default function Home() {
                 href="#console-preview"
                 className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
               >
-                Cognitive Console
+                Interactive Console
               </a>
               <a
                 href="#features"
                 className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
               >
-                Zero-Hallucination RAG
+                Features
               </a>
-              <a
-                href="#pricing"
+              <Link
+                href="/pdf-discuss"
                 className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
               >
-                Pricing Tiers
-              </a>
+                Open PDF Discuss
+              </Link>
             </div>
 
             <div className="flex flex-col gap-2">
               <span className="font-semibold text-xs text-slate-200 uppercase tracking-wider font-label-code">
-                Compliance &amp; Legal
+                Built-In Capabilities
               </span>
               <span className="text-xs text-slate-400">
-                Zero Customer Data Retention
+                Inline PDF &amp; Text View
               </span>
               <span className="text-xs text-slate-400">
-                End-to-End AES-256 Vault
+                Scanned PDF Vision OCR
               </span>
               <span className="text-xs text-slate-400">
-                Dedicated Tenant Isolation
+                Multi-PDF Compare &amp; Search
               </span>
               <span className="text-xs text-slate-400">
-                HIPAA BAA Agreements
+                Saved History &amp; .md/.json Export
               </span>
             </div>
           </div>
 
           <div className="pt-6 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <span>© 2025 PDF Conversation Inc. All rights reserved.</span>
+            <span>© 2026 PDF Conversation. All rights reserved.</span>
             <div className="flex items-center gap-4">
-              <span className="hover:text-slate-400 cursor-pointer">
-                Privacy Policy
-              </span>
-              <span className="hover:text-slate-400 cursor-pointer">
-                Terms of Service
-              </span>
-              <span className="hover:text-slate-400 cursor-pointer">
-                Security Protocol
-              </span>
+              <a href="#features" className="hover:text-slate-300 transition-colors">
+                Capabilities
+              </a>
+              <a href="#how-it-works" className="hover:text-slate-300 transition-colors">
+                How It Works
+              </a>
+              <Link href="/pdf-discuss" className="hover:text-slate-300 transition-colors">
+                Workspace
+              </Link>
             </div>
           </div>
         </div>

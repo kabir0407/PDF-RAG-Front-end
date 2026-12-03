@@ -1,0 +1,377 @@
+- generic [active] [ref=f1e1]:
+  - generic [ref=f1e2]:
+    - banner [ref=f1e3]:
+      - generic [ref=f1e4]:
+        - link "neurology PDF Conversation DOCUMENT INTELLIGENCE" [ref=f1e5] [cursor=pointer]:
+          - /url: "#"
+          - generic [ref=f1e6]: neurology
+          - generic [ref=f1e8]:
+            - generic [ref=f1e9]: PDF Conversation
+            - generic [ref=f1e10]: DOCUMENT INTELLIGENCE
+        - navigation [ref=f1e11]:
+          - link "Overview" [ref=f1e12] [cursor=pointer]:
+            - /url: "#stage-3d"
+          - link "Console" [ref=f1e13] [cursor=pointer]:
+            - /url: "#console-preview"
+          - link "Features" [ref=f1e14] [cursor=pointer]:
+            - /url: "#features"
+          - link "How It Works" [ref=f1e15] [cursor=pointer]:
+            - /url: "#how-it-works"
+          - link "Pricing" [ref=f1e16] [cursor=pointer]:
+            - /url: "#pricing"
+    - main [ref=f1e17]:
+      - generic [ref=f1e18]:
+        - generic [ref=f1e19]: v3.4 Deterministic Hybrid RAG Engine Live
+        - heading "Turn Static PDFs Into Dynamic Conversations" [level=1] [ref=f1e22]
+        - paragraph [ref=f1e23]: Upload financial audits, legal briefs, research papers, or entire textbooks. Ask complex questions, extract verified citations, summarize complex charts, and synthesize insights in seconds.
+        - generic [ref=f1e24]:
+          - link "Launch PDF Discuss arrow_forward" [ref=f1e25] [cursor=pointer]:
+            - /url: /pdf-discuss
+            - generic [ref=f1e26]: Launch PDF Discuss
+            - generic [ref=f1e27]: arrow_forward
+          - link "Explore Interactive Demo arrow_downward" [ref=f1e28] [cursor=pointer]:
+            - /url: "#console-preview"
+            - generic [ref=f1e29]: Explore Interactive Demo
+            - generic [ref=f1e30]: arrow_downward
+        - generic [ref=f1e31]:
+          - generic [ref=f1e32]:
+            - generic [ref=f1e33]: bolt
+            - generic [ref=f1e34]: 0.38s Semantic Latency
+          - generic [ref=f1e35]:
+            - generic [ref=f1e36]: verified_user
+            - generic [ref=f1e37]: 100% Private & SOC2 Certified
+          - generic [ref=f1e38]:
+            - generic [ref=f1e39]: dataset
+            - generic [ref=f1e40]: Multi-Million Vector Indexing
+        - generic [ref=f1e41]:
+          - generic [ref=f1e42]: Interactive 3D Stage • Drag / Tilt
+          - generic [ref=f1e45]:
+            - generic [ref=f1e46]:
+              - generic [ref=f1e48]: Interactive 3D Neural Viewport
+              - generic [ref=f1e49]: •
+              - generic [ref=f1e50]: Drag and tilt to inspect floating document layers & semantic citation graphs
+            - generic [ref=f1e51]: Real-Time WebGL
+      - generic [ref=f1e53]:
+        - generic [ref=f1e54]:
+          - generic [ref=f1e55]:
+            - generic [ref=f1e56]: // INTERACTIVE CONSOLE
+            - heading "Try the Document Workspace" [level=2] [ref=f1e57]
+            - paragraph [ref=f1e58]: Switch between sample documents and click any citation badge to see instant page navigation.
+          - generic [ref=f1e59]:
+            - button "Financial 10-K" [ref=f1e60] [cursor=pointer]
+            - button "Research Paper" [ref=f1e61] [cursor=pointer]
+            - button "Legal Contract" [ref=f1e62] [cursor=pointer]
+        - generic [ref=f1e63]:
+          - generic [ref=f1e64]:
+            - generic [ref=f1e65]:
+              - generic [ref=f1e66]:
+                - generic [ref=f1e67] [cursor=pointer]
+                - generic [ref=f1e68] [cursor=pointer]
+                - generic [ref=f1e69] [cursor=pointer]
+              - generic [ref=f1e70]:
+                - generic [ref=f1e71]: picture_as_pdf
+                - generic [ref=f1e72]: NVIDIA_SEC_10-K_FY2024.pdf
+                - generic [ref=f1e73]: (Page 14 of 168)
+            - generic [ref=f1e74]:
+              - generic [ref=f1e75]: "Vector Space: 1,536 Dim"
+              - generic [ref=f1e77]:
+                - generic [ref=f1e78]: speed
+                - text: 382ms Latency
+          - generic [ref=f1e79]:
+            - generic [ref=f1e80]:
+              - generic [ref=f1e81]:
+                - generic [ref=f1e82]:
+                  - button "zoom_out" [ref=f1e83]
+                  - generic [ref=f1e85]: 100%
+                  - button "zoom_in" [ref=f1e86]
+                  - generic [ref=f1e88]: "|"
+                  - button "navigate_before" [ref=f1e89]
+                  - generic [ref=f1e91]: P.14
+                  - button "navigate_next" [ref=f1e92]
+                - generic [ref=f1e94]:
+                  - generic [ref=f1e95]: search
+                  - textbox "Find in page..." [ref=f1e96]
+              - generic [ref=f1e97]:
+                - generic [ref=f1e98]:
+                  - generic [ref=f1e99]: SEC Form 10-K • Item 7 • Operations
+                  - generic [ref=f1e101]: VERIFIED ORIGINAL
+                - paragraph [ref=f1e102]: Consolidated Statement of Cloud Compute Operations. The following discussion should be read in conjunction with our financial statements and accompanying notes...
+                - generic [ref=f1e103]:
+                  - generic [ref=f1e105]:
+                    - generic [ref=f1e106]:
+                      - generic [ref=f1e107]: pin_drop
+                      - text: "[Gross Margin Realization §4.2]"
+                    - generic [ref=f1e108]: "Cosine Match: 0.94"
+                  - paragraph [ref=f1e109]: “Gross net cloud margins for the full-year 2024 reached 73.8%, exceeding initial baseline management guidance of 70.0% to 71.5%, driven primarily by accelerated architecture adoption and hyperscale compute contracts.”
+                - paragraph [ref=f1e110]: Operating expenses associated with cloud cluster scaling surged 24% year-over-year, while total operational throughput expanded 180% during the corresponding period.
+                - generic [ref=f1e111]:
+                  - generic [ref=f1e112]: "Sheet ID: #NV-10K-14 • SHA-256 Validated"
+                  - generic [ref=f1e113]: Page 14 of 168
+              - generic [ref=f1e114]:
+                - generic [ref=f1e115]: "OCR Confidence: 99.8% (Vision Model v4.0)"
+                - generic [ref=f1e117]: "Active Anchor: Bounding Box #41"
+            - generic [ref=f1e118]:
+              - generic [ref=f1e119]:
+                - generic [ref=f1e120]:
+                  - generic [ref=f1e121]:
+                    - generic [ref=f1e122]:
+                      - generic [ref=f1e123]: person
+                      - generic [ref=f1e125]: Principal Analyst
+                    - generic [ref=f1e126]: 10:24 AM
+                  - paragraph [ref=f1e128]: What were our net cloud margins in 2024 and how does it compare to guidance?
+                - generic [ref=f1e129]:
+                  - generic [ref=f1e131]:
+                    - generic [ref=f1e132]:
+                      - generic [ref=f1e133]: neurology
+                      - generic [ref=f1e135]: Neural Synthesizer
+                    - generic [ref=f1e136]:
+                      - generic [ref=f1e137]: 10:24 AM
+                      - button "content_copy" [ref=f1e138] [cursor=pointer]
+                  - paragraph [ref=f1e140]: For Fiscal Year 2024, net cloud gross margins reached 73.8%, notably beating baseline guidance of 70.0% to 71.5% by +230 basis points due to accelerated enterprise architecture contracts.
+                  - generic [ref=f1e141]:
+                    - generic [ref=f1e142]: "Sources:"
+                    - button "visibility [P. 14 § 4.2]" [ref=f1e143] [cursor=pointer]:
+                      - generic [ref=f1e144]: visibility
+                      - text: "[P. 14 § 4.2]"
+                    - button "visibility [P. 22 § 1.8]" [ref=f1e145] [cursor=pointer]:
+                      - generic [ref=f1e146]: visibility
+                      - text: "[P. 22 § 1.8]"
+                  - generic [ref=f1e147]:
+                    - generic [ref=f1e148]: Margin Realization vs Guidance (FY24)
+                    - generic [ref=f1e149]:
+                      - generic [ref=f1e151]:
+                        - generic [ref=f1e152]: Guidance Baseline
+                        - generic [ref=f1e153]: 70.0% – 71.5%
+                      - generic [ref=f1e157]:
+                        - generic [ref=f1e158]: Actual Achieved
+                        - generic [ref=f1e159]: 73.8% (+230 bps beat)
+              - generic [ref=f1e162]:
+                - generic [ref=f1e163]: "Ask:"
+                - button "Summarize operating margins" [ref=f1e164] [cursor=pointer]
+                - button "Extract CapEx figures" [ref=f1e165] [cursor=pointer]
+                - button "Audit risk factors" [ref=f1e166] [cursor=pointer]
+                - button "Compare vs previous year" [ref=f1e167] [cursor=pointer]
+              - generic [ref=f1e168]:
+                - button "attach_file" [ref=f1e169]
+                - textbox "Ask a question about NVIDIA_SEC_10-K_FY2024.pdf..." [ref=f1e171]
+                - button "send" [ref=f1e172] [cursor=pointer]
+      - generic [ref=f1e175]:
+        - generic [ref=f1e176]:
+          - generic [ref=f1e177]: // COGNITIVE ARCHITECTURE
+          - heading "Engineered for High-Stakes Accuracy" [level=2] [ref=f1e178]
+          - paragraph [ref=f1e179]: Built for legal analysts, researchers, and engineers where hallucinations cannot be tolerated.
+        - generic [ref=f1e180]:
+          - generic [ref=f1e181]:
+            - generic [ref=f1e182]:
+              - generic [ref=f1e183]:
+                - generic [ref=f1e184]: pin_drop
+                - generic [ref=f1e186]: Deterministic RAG
+              - heading "Deep Citation Grounding" [level=3] [ref=f1e187]
+              - paragraph [ref=f1e188]: Every generated response maps to exact paragraph and table bounding boxes. Zero hallucinations. Click citations to view authenticated passages in the native viewer.
+            - generic [ref=f1e189]:
+              - generic [ref=f1e190]:
+                - generic [ref=f1e191]: verified
+                - text: Attributable Vector Traversal
+              - generic [ref=f1e192]: Sub-second
+          - generic [ref=f1e193]:
+            - generic [ref=f1e194]:
+              - generic [ref=f1e195]:
+                - generic [ref=f1e196]: folder_copy
+                - generic [ref=f1e198]: Multi-Corpus
+              - heading "Multi-Document Synthesis" [level=3] [ref=f1e199]
+              - paragraph [ref=f1e200]: Chat across dozens of PDFs simultaneously to cross-reference legal clauses, M&A provisions, or multi-year quarterly performance without splitting context windows.
+            - generic [ref=f1e201]:
+              - generic [ref=f1e202]:
+                - generic [ref=f1e203]: layers
+                - text: Up to 500 Files Per Session
+              - generic [ref=f1e204]: Cross-indexed
+          - generic [ref=f1e205]:
+            - generic [ref=f1e206]:
+              - generic [ref=f1e207]:
+                - generic [ref=f1e208]: functions
+                - generic [ref=f1e210]: Vision OCR 4.0
+              - heading "LaTeX Math & Complex Tables" [level=3] [ref=f1e211]
+              - paragraph [ref=f1e212]: Native multi-modal transformers extract balance sheets, mathematical LaTeX notation, and schematic tables without column transposition or blur.
+            - generic [ref=f1e213]:
+              - generic [ref=f1e214]:
+                - generic [ref=f1e215]: data_table
+                - text: Markdown & LaTeX Autorender
+              - generic [ref=f1e216]: Precision OCR
+          - generic [ref=f1e217]:
+            - generic [ref=f1e218]:
+              - generic [ref=f1e219]:
+                - generic [ref=f1e220]: security
+                - generic [ref=f1e222]: Zero Retention
+              - heading "Enterprise Data Isolation" [level=3] [ref=f1e223]
+              - paragraph [ref=f1e224]: Your proprietary files and conversations are never utilized to train foundation models. Governed with AES-256 in transit and rest with zero customer data retention defaults.
+            - generic [ref=f1e225]:
+              - generic [ref=f1e226]:
+                - generic [ref=f1e227]: shield
+                - text: SOC-2 Type II • HIPAA • GDPR
+              - generic [ref=f1e228]: Encrypted
+      - generic [ref=f1e230]:
+        - generic [ref=f1e231]:
+          - generic [ref=f1e232]: // PROCESSING LIFECYCLE
+          - heading "From Raw PDF to Verified Answers" [level=2] [ref=f1e233]
+          - paragraph [ref=f1e234]: Instant document ingestion backed by asynchronous neural parsing.
+        - generic [ref=f1e235]:
+          - generic [ref=f1e236]:
+            - generic [ref=f1e237]: "01"
+            - generic [ref=f1e238]:
+              - generic [ref=f1e239]: cloud_upload
+              - heading "Ingest & Vectorize" [level=3] [ref=f1e241]
+              - paragraph [ref=f1e242]: Connect documents via API or batch import. Automatic hierarchical parsing partitions text, tabular data, and diagrams into indexed multi-modal embeddings.
+            - generic [ref=f1e243]:
+              - generic [ref=f1e244]: Automatic Layout Analysis
+              - generic [ref=f1e245]: arrow_forward
+          - generic [ref=f1e246]:
+            - generic [ref=f1e247]: "02"
+            - generic [ref=f1e248]:
+              - generic [ref=f1e249]: chat
+              - heading "Ask Naturally" [level=3] [ref=f1e251]
+              - paragraph [ref=f1e252]: Prompt with nuanced inquiries, demand executive summaries, or probe cross-chapter dependencies using conversational natural language.
+            - generic [ref=f1e253]:
+              - generic [ref=f1e254]: Cross-Document Semantic Retrieval
+              - generic [ref=f1e255]: arrow_forward
+          - generic [ref=f1e256]:
+            - generic [ref=f1e257]: "03"
+            - generic [ref=f1e258]:
+              - generic [ref=f1e259]: task_alt
+              - heading "Verify & Export" [level=3] [ref=f1e261]
+              - paragraph [ref=f1e262]: Click interactive citations to inspect authentic passages. Export structured answers, synthesis tables, and memos to Notion, Markdown, or Word.
+            - generic [ref=f1e263]:
+              - generic [ref=f1e264]: Sync to Markdown, Docx, Notion
+              - generic [ref=f1e265]: check
+      - generic [ref=f1e267]:
+        - generic [ref=f1e268]:
+          - generic [ref=f1e269]: // TRANSPARENT TIERS
+          - heading "Predictable Scaling Plans" [level=2] [ref=f1e270]
+          - paragraph [ref=f1e271]: Flexible tiers for individual research and high-volume enterprise teams.
+        - generic [ref=f1e272]:
+          - generic [ref=f1e273]:
+            - generic [ref=f1e274]:
+              - generic [ref=f1e275]:
+                - generic [ref=f1e276]: Starter
+                - generic [ref=f1e277]: Free Forever
+              - generic [ref=f1e278]:
+                - generic [ref=f1e279]: $0
+                - generic [ref=f1e280]: /month
+              - paragraph [ref=f1e281]: Essential synthesis for individual research and casual reading.
+              - list [ref=f1e282]:
+                - listitem [ref=f1e283]:
+                  - generic [ref=f1e284]: check
+                  - text: Up to 5 PDFs / month (max 30MB)
+                - listitem [ref=f1e285]:
+                  - generic [ref=f1e286]: check
+                  - text: Single-document chat mode
+                - listitem [ref=f1e287]:
+                  - generic [ref=f1e288]: check
+                  - text: Instant page jump citations
+                - listitem [ref=f1e289]:
+                  - generic [ref=f1e290]: close
+                  - text: Multi-document synthesis
+            - link "Get Started Free" [ref=f1e291] [cursor=pointer]:
+              - /url: "#pricing"
+          - generic [ref=f1e292]:
+            - generic [ref=f1e293]: Most Popular
+            - generic [ref=f1e294]:
+              - generic [ref=f1e295]:
+                - generic [ref=f1e296]: Professional
+                - generic [ref=f1e297]: Full Suite
+              - generic [ref=f1e298]:
+                - generic [ref=f1e299]: $19
+                - generic [ref=f1e300]: /month
+              - paragraph [ref=f1e301]: Unlimited cognitive throughput for analysts, developers, and researchers.
+              - list [ref=f1e302]:
+                - listitem [ref=f1e303]:
+                  - generic [ref=f1e304]: check
+                  - strong [ref=f1e305]: Unlimited
+                  - text: documents (up to 200MB each)
+                - listitem [ref=f1e306]:
+                  - generic [ref=f1e307]: check
+                  - text: Multi-document cross-synthesis (50 files/query)
+                - listitem [ref=f1e308]:
+                  - generic [ref=f1e309]: check
+                  - text: Advanced Vision OCR & LaTeX parsing
+                - listitem [ref=f1e310]:
+                  - generic [ref=f1e311]: check
+                  - text: Export to Notion, Markdown & Word
+                - listitem [ref=f1e312]:
+                  - generic [ref=f1e313]: check
+                  - text: Priority semantic GPU compute
+            - link "Start 7-Day Free Trial" [ref=f1e314] [cursor=pointer]:
+              - /url: "#pricing"
+          - generic [ref=f1e315]:
+            - generic [ref=f1e316]:
+              - generic [ref=f1e317]:
+                - generic [ref=f1e318]: Enterprise
+                - generic [ref=f1e319]: Dedicated
+              - generic [ref=f1e320]: Custom
+              - paragraph [ref=f1e322]: Custom deployments with VPC isolation, SSO, and dedicated SLA guarantees.
+              - list [ref=f1e323]:
+                - listitem [ref=f1e324]:
+                  - generic [ref=f1e325]: check
+                  - text: Dedicated VPC & On-premise deployment
+                - listitem [ref=f1e326]:
+                  - generic [ref=f1e327]: check
+                  - text: Custom fine-tuned domain embeddings
+                - listitem [ref=f1e328]:
+                  - generic [ref=f1e329]: check
+                  - text: SAML SSO, SCIM & Audit logging
+                - listitem [ref=f1e330]:
+                  - generic [ref=f1e331]: check
+                  - text: Dedicated Technical Account Manager
+            - link "Contact Enterprise Sales" [ref=f1e332] [cursor=pointer]:
+              - /url: "#pricing"
+      - generic [ref=f1e334]:
+        - generic [ref=f1e335]: // ACCELERATE YOUR ANALYSIS
+        - heading "Ready to Chat With Your Knowledge Base?" [level=2] [ref=f1e336]
+        - paragraph [ref=f1e337]: Join thousands of researchers and analysts saving hours every week with verified citation grounding.
+        - link "Get Started Now arrow_forward" [ref=f1e338] [cursor=pointer]:
+          - /url: "#pricing"
+          - generic [ref=f1e339]: Get Started Now
+          - generic [ref=f1e340]: arrow_forward
+    - contentinfo [ref=f1e341]:
+      - generic [ref=f1e342]:
+        - generic [ref=f1e343]:
+          - generic [ref=f1e344]:
+            - generic [ref=f1e345]:
+              - generic [ref=f1e346]: neurology
+              - generic [ref=f1e348]: PDF Conversation
+            - paragraph [ref=f1e349]: Hyper-focused neural workspace for mission-critical document synthesis, conversational intelligence, and rapid cross-citation analytics.
+            - generic [ref=f1e350]:
+              - generic [ref=f1e351]: SOC-2 TYPE II
+              - generic [ref=f1e352]: GDPR READY
+              - generic [ref=f1e353]: ISO 27001
+          - generic [ref=f1e354]:
+            - generic [ref=f1e355]: Platform
+            - link "3D Document Space" [ref=f1e356] [cursor=pointer]:
+              - /url: "#stage-3d"
+            - link "Cognitive Console" [ref=f1e357] [cursor=pointer]:
+              - /url: "#console-preview"
+            - link "Zero-Hallucination RAG" [ref=f1e358] [cursor=pointer]:
+              - /url: "#features"
+            - link "Pricing Tiers" [ref=f1e359] [cursor=pointer]:
+              - /url: "#pricing"
+          - generic [ref=f1e360]:
+            - generic [ref=f1e361]: Compliance & Legal
+            - generic [ref=f1e362]: Zero Customer Data Retention
+            - generic [ref=f1e363]: End-to-End AES-256 Vault
+            - generic [ref=f1e364]: Dedicated Tenant Isolation
+            - generic [ref=f1e365]: HIPAA BAA Agreements
+        - generic [ref=f1e366]:
+          - generic [ref=f1e367]: © 2025 PDF Conversation Inc. All rights reserved.
+          - generic [ref=f1e368]:
+            - generic [ref=f1e369] [cursor=pointer]: Privacy Policy
+            - generic [ref=f1e370] [cursor=pointer]: Terms of Service
+            - generic [ref=f1e371] [cursor=pointer]: Security Protocol
+  - generic [ref=f1e376] [cursor=pointer]:
+    - button "Open Next.js Dev Tools" [ref=f1e377]
+    - generic [ref=f1e381]:
+      - button "Open issues overlay" [ref=f1e382]:
+        - generic [ref=f1e383]:
+          - generic [aria-hidden] [ref=f1e384]: "0"
+          - generic [ref=f1e385]: "1"
+        - generic [ref=f1e386]: Insight
+      - button "Collapse issues badge" [ref=f1e387]
+  - alert [ref=f1e390]
