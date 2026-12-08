@@ -6,13 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "build:cf": "npx @opennextjs/cloudflare build",
+    "deploy:cf": "npx @opennextjs/cloudflare deploy"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.17",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@types/three": "^0.186.0",
     "lucide-react": "^1.58.0",
-    "next": "16.4.2",
+    "next": "^16.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "three": "^0.186.1"
@@ -23,8 +26,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "^16.5.1",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.171.1"
   }
 }

@@ -1,10 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Show, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
-import WorkspaceDemo from "./components/WorkspaceDemo";
 
 // 3D Canvas visual element
 const ThreeCanvas = dynamic(() => import("./components/ThreeCanvas"), {
@@ -19,15 +17,7 @@ const ThreeCanvas = dynamic(() => import("./components/ThreeCanvas"), {
   ),
 });
 
-const DEMO_DOCS = [
-  { id: "NVIDIA_SEC_10-K_FY2024.pdf", label: "Financial 10-K" },
-  { id: "Attention_Is_All_You_Need.pdf", label: "Research Paper" },
-  { id: "Employment_Agreement.pdf", label: "Legal Contract" },
-];
-
 export default function Home() {
-  const [demoDoc, setDemoDoc] = useState<string>(DEMO_DOCS[0].id);
-
   return (
     <div className="bg-[#090d16] font-body text-slate-100 min-h-screen relative selection:bg-indigo-600 selection:text-white">
       {/* Background Ambient Glows & Dot Grid */}
@@ -66,7 +56,7 @@ export default function Home() {
               Overview
             </a>
             <a
-              href="#console-preview"
+              href="#features"
               className="px-4 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors rounded-full"
             >
               Console
@@ -155,15 +145,6 @@ export default function Home() {
                 arrow_forward
               </span>
             </Link>
-            <a
-              href="#console-preview"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-800 font-headline-sm text-sm backdrop-blur-md shadow-md transition-all cursor-pointer"
-            >
-              <span>Explore Interactive Demo</span>
-              <span className="material-symbols-outlined text-[18px]">
-                arrow_downward
-              </span>
-            </a>
           </div>
 
           {/* Capability Strip */}
@@ -189,76 +170,15 @@ export default function Home() {
           </div>
 
           {/* 3D INTERACTIVE HERO STAGE */}
-          <div
-            id="stage-3d"
-            className="relative w-full max-w-6xl rounded-2xl overflow-hidden shadow-2xl border border-slate-800/90 bg-[#090d16]"
-          >
+          <div id="stage-3d" className="w-full max-w-6xl mx-auto scroll-mt-24">
             <ThreeCanvas />
-
-            {/* Bottom Visual Tag */}
-            <div className="absolute inset-x-4 sm:inset-x-8 bottom-4 sm:bottom-6 p-3 sm:p-4 rounded-xl bg-slate-900/85 backdrop-blur-xl border border-slate-800 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2.5 text-slate-300">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
-                <span className="font-semibold text-slate-100">
-                  Interactive 3D Neural Viewport
-                </span>
-                <span className="text-slate-500 hidden md:inline">•</span>
-                <span className="text-slate-400 hidden md:inline">
-                  Drag and tilt to inspect floating document layers &amp;
-                  semantic citation graphs
-                </span>
-              </div>
-              <span className="font-label-code text-cyan-300 text-[11px] uppercase tracking-wider hidden sm:inline">
-                Real-Time WebGL
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* INTERACTIVE CONSOLE PREVIEW */}
-        <section
-          id="console-preview"
-          className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
-        >
-          <div className="max-w-6xl mx-auto flex flex-col gap-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <span className="font-label-code text-xs text-cyan-400 uppercase tracking-wider block mb-1">
-                  {"// INTERACTIVE CONSOLE"}
-                </span>
-                <h2 className="font-headline-xl text-slate-100 mb-2">
-                  Try the Document Workspace
-                </h2>
-                <p className="font-body-md text-slate-400 max-w-2xl">
-                  Switch between sample documents and click any citation badge to see instant page navigation.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {DEMO_DOCS.map((doc) => (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => setDemoDoc(doc.id)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                      demoDoc === doc.id
-                        ? "bg-indigo-600 text-white border-indigo-500 shadow-md"
-                        : "bg-slate-900/90 text-slate-300 hover:text-white border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    {doc.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <WorkspaceDemo key={demoDoc} activeDoc={demoDoc} />
           </div>
         </section>
 
         {/* WORKSPACE FEATURES */}
         <section
           id="features"
-          className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
+          className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80 scroll-mt-16"
         >
           <div className="max-w-6xl mx-auto flex flex-col gap-10">
             <div className="text-center max-w-2xl mx-auto">
@@ -716,7 +636,7 @@ export default function Home() {
                   </ul>
                 </div>
                 <a
-                  href="#console-preview"
+                  href="#features"
                   className="mt-8 w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold text-center transition-colors border border-slate-700"
                 >
                   Try Interactive Preview
@@ -796,7 +716,7 @@ export default function Home() {
                 3D Document Space
               </a>
               <a
-                href="#console-preview"
+                href="#features"
                 className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
               >
                 Interactive Console
@@ -836,13 +756,16 @@ export default function Home() {
 
           <div className="pt-6 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <span>© 2026 PDF Conversation. All rights reserved.</span>
-            <div className="flex items-center gap-4">
-              <a href="#features" className="hover:text-slate-300 transition-colors">
-                Capabilities
-              </a>
-              <a href="#how-it-works" className="hover:text-slate-300 transition-colors">
-                How It Works
-              </a>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link href="/privacy" className="hover:text-slate-300 transition-colors">
+                Privacy
+              </Link>
+              <Link href="/terms" className="hover:text-slate-300 transition-colors">
+                Terms
+              </Link>
+              <Link href="/refund-policy" className="hover:text-slate-300 transition-colors">
+                Refund Policy
+              </Link>
               <Link href="/pdf-discuss" className="hover:text-slate-300 transition-colors">
                 Workspace
               </Link>

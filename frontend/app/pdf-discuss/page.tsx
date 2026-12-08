@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useSyncExternalStore, useCallback } from "react";
 import Link from "next/link";
 import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
-import FormattedMessage from "../components/FormattedMessage";
+import ChatWindow, { type ChatMessage } from "../components/ChatWindow";
 
 // Dynamic Document Definition
 interface DocumentPage {
@@ -32,21 +32,6 @@ interface DocumentData {
   confidence: string;
   pages: { [key: number]: DocumentPage };
   samplePrompts: string[];
-}
-
-interface ChatMessage {
-  id: string;
-  sender: "user" | "ai";
-  text: string;
-  timestamp: string;
-  citationPills?: {
-    tag: string;
-    page: number;
-    docId?: string;
-    docName?: string;
-    textExcerpt: string;
-  }[];
-  thoughtProcess?: string;
 }
 
 interface SearchResult {
@@ -178,6 +163,38 @@ export default function PDFDiscussPage() {
 
   // Layout View Mode: 'split' | 'viewer-focus' | 'chat-focus'
   const [viewMode, setViewMode] = useState<"split" | "viewer-focus" | "chat-focus">("split");
+  // Resizable chat panel width (desktop) — issue 1.
+  const [chatWidth, setChatWidth] = useState<number>(760);
+  const [isResizingChat, setIsResizingChat] = useState<boolean>(false);
+  const chatSectionRef = useRef<HTMLElement>(null);
+  const startResizeChat = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = chatSectionRef.current?.getBoundingClientRect().width || chatWidth;
+    const parentW = chatSectionRef.current?.parentElement?.clientWidth || window.innerWidth;
+    const minViewerW = sidebarOpen ? 620 : 400;
+    const maxW = Math.max(420, Math.min(1100, parentW - minViewerW));
+
+    setIsResizingChat(true);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
+    const onMove = (ev: MouseEvent) => {
+      const nextW = Math.round(Math.max(380, Math.min(maxW, startW + (startX - ev.clientX))));
+      setChatWidth(nextW);
+    };
+    const onUp = () => {
+      setIsResizingChat(false);
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
+  };
   // Canvas View Mode: 'native' (embedded PDF viewer) | 'text' (readable text layer)
   const [canvasViewMode, setCanvasViewMode] = useState<"text" | "native">("native");
   const [pdfBlobState, setPdfBlobState] = useState<{ docId: string; url: string } | null>(null);
@@ -197,6 +214,7 @@ export default function PDFDiscussPage() {
   // Modals & Upload
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [uploadProgressPercent, setUploadProgressPercent] = useState<number>(0);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -213,11 +231,7 @@ export default function PDFDiscussPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [inputQuestion, setInputQuestion] = useState<string>("");
   const [isAiThinking, setIsAiThinking] = useState<boolean>(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
-  const [expandedSourcesMsgId, setExpandedSourcesMsgId] = useState<string | null>(null);
   const [compareDocIds, setCompareDocIds] = useState<string[]>([]);
-  const [compareMenuOpen, setCompareMenuOpen] = useState<boolean>(false);
-  const compareMenuRef = useRef<HTMLDivElement>(null);
   // Voice input & Neural Read-aloud
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [loadingVoiceMsgId, setLoadingVoiceMsgId] = useState<string | null>(null);
@@ -229,7 +243,7 @@ export default function PDFDiscussPage() {
     () => false
   );
   const [isListening, setIsListening] = useState<boolean>(false);
-  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const speechRecRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
@@ -238,6 +252,25 @@ export default function PDFDiscussPage() {
   const abortRef = useRef<AbortController | null>(null);
   const cancelKeyRef = useRef<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [quota, setQuota] = useState<{
+    enabled: boolean;
+    plan: string;
+    limits: { pdfs: number; max_pages: number; questions: number; ocr_pages: number; tts_plays: number };
+    used: { pdfs: number; questions: number; ocr_pages: number; tts_plays: number };
+    remaining: { pdfs: number; questions: number; ocr_pages: number; tts_plays: number };
+  } | null>(null);
+
+  const refreshQuota = useCallback(async () => {
+    try {
+      const res = await apiFetch(`${BACKEND_URL}/api/quota`);
+      if (res.ok) {
+        const data = await res.json();
+        setQuota(data);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [apiFetch]);
 
   // Active Document & Multi-Document Chat Scope
   const currentDoc = documents.find((d) => d.id === selectedDocId) || documents[0] || null;
@@ -343,7 +376,19 @@ export default function PDFDiscussPage() {
         if (!ignore) setBackendOnline(false);
       }
     };
+    const loadInitialQuota = async () => {
+      try {
+        const res = await apiFetch(`${BACKEND_URL}/api/quota`);
+        if (res.ok && !ignore) {
+          const data = await res.json();
+          if (!ignore) setQuota(data);
+        }
+      } catch {
+        // ignore offline
+      }
+    };
     void checkHealth();
+    void loadInitialQuota();
     const id = setInterval(checkHealth, 15000);
     return () => {
       ignore = true;
@@ -444,18 +489,6 @@ export default function PDFDiscussPage() {
     };
   }, [chatScopeKey, apiFetch]);
 
-  // Close multi-PDF selector on outside click
-  useEffect(() => {
-    if (!compareMenuOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (compareMenuRef.current && !compareMenuRef.current.contains(event.target as Node)) {
-        setCompareMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [compareMenuOpen]);
-
   // Handle citation click -> switch doc if needed and jump to page
   const handleCitationClick = (page: number, tag: string, docId?: string) => {
     if (docId && docId !== currentDoc?.id && documents.some((d) => d.id === docId)) {
@@ -494,8 +527,10 @@ export default function PDFDiscussPage() {
     utterance.rate = 1.02;
     utterance.onend = () => setSpeakingMsgId(null);
     utterance.onerror = () => setSpeakingMsgId(null);
-    setSpeakingMsgId(msgId);
+    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
+    try { window.speechSynthesis.resume(); } catch { /* noop */ }
+    setSpeakingMsgId(msgId);
   };
 
   const handleSpeakAnswer = async (msgId: string, rawText: string) => {
@@ -557,11 +592,13 @@ export default function PDFDiscussPage() {
       lang: string;
       interimResults: boolean;
       maxAlternatives: number;
+      continuous: boolean;
       onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-      onerror: (() => void) | null;
+      onerror: ((event: { error?: string }) => void) | null;
       onend: (() => void) | null;
       start: () => void;
       stop: () => void;
+      abort: () => void;
     };
 
     const speechWindow = window as unknown as {
@@ -575,6 +612,7 @@ export default function PDFDiscussPage() {
     recognition.lang = "en-US";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
+    recognition.continuous = false;
     recognition.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript?.trim();
       if (transcript) {
@@ -584,9 +622,17 @@ export default function PDFDiscussPage() {
     };
     recognition.onerror = () => setIsListening(false);
     recognition.onend = () => setIsListening(false);
+    // stop any in-flight session before starting a new one
+    try { speechRecRef.current?.abort?.(); } catch { /* noop */ }
     speechRecRef.current = recognition;
     setIsListening(true);
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      // already started / not allowed; reset state
+      setIsListening(false);
+      speechRecRef.current = null;
+    }
   };
 
   // Switch document
@@ -594,7 +640,6 @@ export default function PDFDiscussPage() {
     setSelectedDocId(docId);
     setCompareDocIds([]);
     setActivePage(1);
-    setExpandedSourcesMsgId(null);
   };
 
   // Close document selector dropdown on outside click
@@ -642,7 +687,7 @@ export default function PDFDiscussPage() {
     }
   };
 
-  // Real Upload Handler
+  // Real Async Upload Handler with live percentage progress
   const handleRealUpload = async (file: File) => {
     if (isUploading) return;
     if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
@@ -652,29 +697,118 @@ export default function PDFDiscussPage() {
 
     setUploadError(null);
     setIsUploading(true);
-    setUploadProgressText("Reading your PDF and preparing it for questions...");
+    setUploadProgressPercent(2);
+    setUploadProgressText("Uploading PDF...");
 
     try {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await apiFetch(`${BACKEND_URL}/api/documents/upload`, {
-        method: "POST",
-        body: formData,
+      const token = await getToken().catch(() => null);
+
+      // 1. Upload file with XHR to track transfer progress (0% -> 20%)
+      const queuedData = await new Promise<{ doc_id: string; job_id: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `${BACKEND_URL}/api/documents/upload-async`);
+        if (token) {
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        }
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const pct = Math.max(2, Math.min(20, Math.round((ev.loaded / ev.total) * 20)));
+            setUploadProgressPercent(pct);
+            setUploadProgressText(`Uploading PDF... ${Math.round((ev.loaded / ev.total) * 100)}%`);
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch {
+              reject(new Error("Invalid response from document service."));
+            }
+          } else {
+            let detail = "We could not upload this PDF right now. Please try again.";
+            try {
+              const parsed = JSON.parse(xhr.responseText);
+              if (parsed?.detail) detail = parsed.detail;
+            } catch {}
+            reject(new Error(detail));
+          }
+        };
+        xhr.onerror = () => reject(new Error("Could not reach the document service right now."));
+        xhr.send(formData);
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
+      const docId = queuedData.doc_id;
+      if (!docId) {
+        throw new Error("Upload did not return a document ID.");
+      }
+
+      setUploadProgressPercent(22);
+      setUploadProgressText("Queued for processing...");
+
+      // 2. Poll /api/documents/{doc_id}/status until ready or failed (22% -> 99%)
+      const maxTotalMs = 15 * 60 * 1000;
+      const maxIdleMs = 3 * 60 * 1000;
+      const startedAt = Date.now();
+      let lastProgressAt = Date.now();
+      let lastBackendProgress = -1;
+      let isReady = false;
+
+      while (Date.now() - startedAt < maxTotalMs && Date.now() - lastProgressAt < maxIdleMs) {
+        await new Promise((r) => setTimeout(r, 600));
+        const statusRes = await apiFetch(`${BACKEND_URL}/api/documents/${docId}/status`);
+        if (!statusRes.ok) continue;
+        const statusData = await statusRes.json();
+        const backendProgress = Number(statusData?.job?.progress ?? 10);
+        if (backendProgress > lastBackendProgress) {
+          lastBackendProgress = backendProgress;
+          lastProgressAt = Date.now();
+        }
+        const mappedPct = Math.max(22, Math.min(98, 20 + Math.round(backendProgress * 0.78)));
+        setUploadProgressPercent((prev) => Math.max(prev, mappedPct));
+
+        const stage = String(statusData?.job?.stage || "");
+        if (stage.startsWith("extracting")) {
+          const match = stage.match(/\((\d+\/\d+)\)/);
+          setUploadProgressText(
+            match ? `Extracting & reading page ${match[1]}...` : "Extracting & reading PDF pages..."
+          );
+        } else if (stage === "indexing") {
+          setUploadProgressText("Indexing content for smart search...");
+        } else if (stage === "summarizing") {
+          setUploadProgressText("Generating summary & starter questions...");
+        }
+
+        if (statusData.status === "ready") {
+          isReady = true;
+          setUploadProgressPercent(100);
+          setUploadProgressText("Finalizing workspace...");
+          break;
+        }
+        if (statusData.status === "failed") {
+          throw new Error(
+            statusData?.job?.error || "We could not process this PDF right now. Please try again."
+          );
+        }
+      }
+
+      if (!isReady) {
         throw new Error(
-          errData?.detail || "We could not process this PDF right now. Please try again."
+          "Processing is taking longer than expected. Please wait a moment and refresh your document list."
         );
       }
 
-      const data = await res.json();
-      if (data.status === "success" && data.document) {
-        const newDoc = mapApiDocument(data.document as ApiDocumentPayload, "Just now");
-
-        setDocuments((prev) => [newDoc, ...prev]);
+      // 3. Fetch full processed document
+      const docRes = await apiFetch(`${BACKEND_URL}/api/documents/${docId}`);
+      if (!docRes.ok) {
+        throw new Error("Document finished processing, but could not be loaded.");
+      }
+      const docData = await docRes.json();
+      if (docData?.document) {
+        const newDoc = mapApiDocument(docData.document as ApiDocumentPayload, "Just now");
+        setDocuments((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
         setSelectedDocId(newDoc.id);
         setActivePage(1);
         setCanvasViewMode("native");
@@ -683,6 +817,7 @@ export default function PDFDiscussPage() {
         }
         setChatMessages([]);
         setUploadModalOpen(false);
+        void refreshQuota();
       }
     } catch (err: unknown) {
       const errMessage = err instanceof Error ? err.message : "";
@@ -693,6 +828,7 @@ export default function PDFDiscussPage() {
       setUploadError(friendlyMessage);
     } finally {
       setIsUploading(false);
+      setUploadProgressPercent(0);
       setUploadProgressText("");
     }
   };
@@ -703,6 +839,9 @@ export default function PDFDiscussPage() {
 
     const userText = questionText.trim();
     setInputQuestion("");
+    if (chatInputRef.current) {
+      chatInputRef.current.style.height = "auto";
+    }
 
     msgSeqRef.current += 1;
     const seq = msgSeqRef.current;
@@ -1147,6 +1286,23 @@ export default function PDFDiscussPage() {
 
             {/* Right Action Icons & User Profile */}
             <div className="flex items-center gap-2.5">
+              {quota && quota.enabled && (
+                <div
+                  className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-label-code ${
+                    quota.remaining.pdfs === 0 || quota.remaining.questions === 0
+                      ? "bg-red-950/40 border-red-700/50 text-red-300"
+                      : "bg-slate-900/90 border-slate-800 text-slate-300"
+                  }`}
+                  title={`Monthly ${quota.plan.toUpperCase()} quota — PDFs: ${quota.used.pdfs}/${quota.limits.pdfs} (max ${quota.limits.max_pages}p), Questions: ${quota.used.questions}/${quota.limits.questions}, OCR pages: ${quota.used.ocr_pages}/${quota.limits.ocr_pages}, Voice: ${quota.used.tts_plays}/${quota.limits.tts_plays}`}
+                >
+                  <span className="uppercase text-cyan-400 font-semibold">{quota.plan}</span>
+                  <span className="text-slate-600">·</span>
+                  <span>{quota.used.pdfs}/{quota.limits.pdfs} PDFs</span>
+                  <span className="text-slate-600">·</span>
+                  <span>{quota.used.questions}/{quota.limits.questions} Qs</span>
+                </div>
+              )}
+
               {/* Upload PDF Button */}
               <button
                 onClick={() => {
@@ -1388,13 +1544,13 @@ export default function PDFDiscussPage() {
 
             {/* 2. CENTER PANEL: PDF VIEWER */}
             {viewMode !== "chat-focus" && (
-              <main className="flex-1 flex flex-col bg-[#080b12] border-r border-slate-800 relative overflow-hidden">
+              <main className="flex-1 min-w-0 flex flex-col bg-[#080b12] border-r border-slate-800 relative overflow-hidden">
                 {currentDoc ? (
                   <>
                     {/* Toolbar */}
-                    <div className="h-12 bg-[#0c101a] border-b border-slate-800 px-4 flex items-center justify-between flex-shrink-0 z-10">
+                    <div className="min-h-12 bg-[#0c101a] border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 z-10">
                       {/* Page Navigation */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
                         <button
                           onClick={() => setActivePage((p) => Math.max(1, p - 1))}
                           disabled={activePage <= 1}
@@ -1422,7 +1578,7 @@ export default function PDFDiscussPage() {
                             }}
                             className="w-12 bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-center text-xs text-cyan-300 focus:outline-none focus:border-indigo-500"
                           />
-                          <span>of {currentDoc.totalPages}</span>
+                          <span className="whitespace-nowrap">of {currentDoc.totalPages}</span>
                         </div>
 
                         <button
@@ -1436,7 +1592,7 @@ export default function PDFDiscussPage() {
                       </div>
 
                       {/* Search Across Pages */}
-                      <div className="relative hidden lg:block" ref={searchBoxRef}>
+                      <div className="relative hidden lg:block min-w-0 flex-1 max-w-[200px]" ref={searchBoxRef}>
                         <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-800 focus-within:border-indigo-500 rounded-lg px-2.5 py-1 text-xs text-slate-300">
                           <span className="material-symbols-outlined text-slate-400 text-[16px]">
                             search
@@ -1597,7 +1753,9 @@ export default function PDFDiscussPage() {
                           <iframe
                             key={`${currentDoc.id}-${activePage}`}
                             src={`${activePdfBlobUrl}#page=${activePage}&view=FitH`}
-                            className="w-full h-full rounded-xl border border-slate-800 shadow-2xl bg-white"
+                            className={`w-full h-full rounded-xl border border-slate-800 shadow-2xl bg-white ${
+                              isResizingChat ? "pointer-events-none" : ""
+                            }`}
                             title={`PDF Viewer - ${currentDoc.name}`}
                           />
                         ) : (
@@ -1762,508 +1920,56 @@ export default function PDFDiscussPage() {
 
             {/* 3. RIGHT PANEL: PDF DISCUSS & AI CHAT */}
             {viewMode !== "viewer-focus" && (
-              <section
-                className={`flex flex-col bg-[#0b0f19] transition-all duration-300 z-10 ${
-                  viewMode === "chat-focus" ? "flex-1" : "w-full md:w-[480px] lg:w-[540px] xl:w-[600px]"
-                }`}
-              >
-                {/* Header */}
-                <div className="h-12 bg-[#0c101a] border-b border-slate-800 px-4 flex items-center justify-between flex-shrink-0 gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse flex-shrink-0"></div>
-                    <span className="font-headline-sm text-xs font-bold text-slate-100 truncate max-w-[180px]">
-                      {isMultiDocChat
-                        ? `${activeChatDocIds.length} PDFs Selected`
-                        : currentDoc
-                        ? currentDoc.name
-                        : "Document Assistant"}
-                    </span>
-                    <span className="text-[10px] font-label-code px-2 py-0.5 rounded-full bg-indigo-950/60 border border-indigo-700/40 text-indigo-300 flex-shrink-0">
-                      {backendOnline === false ? "Offline" : "AI Ready"}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {documents.length > 1 && (
-                      <div className="relative" ref={compareMenuRef}>
-                        <button
-                          type="button"
-                          onClick={() => setCompareMenuOpen((open) => !open)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                            isMultiDocChat
-                              ? "bg-indigo-600/25 border-indigo-500/50 text-indigo-200"
-                              : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white"
-                          }`}
-                          title="Select multiple PDFs to ask across documents"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">
-                            library_books
-                          </span>
-                          <span>
-                            {isMultiDocChat ? `${activeChatDocIds.length} PDFs` : "Compare PDFs"}
-                          </span>
-                        </button>
-
-                        {compareMenuOpen && (
-                          <div className="absolute right-0 top-full mt-1.5 w-72 bg-slate-900/95 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 space-y-1">
-                            <div className="px-2 py-1 flex items-center justify-between border-b border-slate-800 mb-1">
-                              <span className="text-[10px] font-label-code uppercase tracking-wider text-slate-400">
-                                Chat Scope
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCompareDocIds(documents.map((d) => d.id));
-                                }}
-                                className="text-[10px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                              >
-                                Select All
-                              </button>
-                            </div>
-                            {documents.map((doc) => {
-                              const checked = activeChatDocIds.includes(doc.id);
-                              return (
-                                <button
-                                  key={doc.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setCompareDocIds((prev) => {
-                                      const base =
-                                        prev.length > 0
-                                          ? prev
-                                          : currentDoc
-                                          ? [currentDoc.id]
-                                          : [];
-                                      if (base.includes(doc.id)) {
-                                        const next = base.filter((id) => id !== doc.id);
-                                        return next.length > 0 ? next : [doc.id];
-                                      }
-                                      return [...base, doc.id];
-                                    });
-                                  }}
-                                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-800/80 flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
-                                >
-                                  <span className="material-symbols-outlined text-[16px] text-indigo-400">
-                                    {checked ? "check_box" : "check_box_outline_blank"}
-                                  </span>
-                                  <span className="truncate flex-1">{doc.name}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {chatMessages.length > 0 && (
-                      <span className="hidden sm:inline text-[11px] font-label-code text-slate-500 mr-1">
-                        {Math.ceil(chatMessages.length / 2)}{" "}
-                        {Math.ceil(chatMessages.length / 2) === 1 ? "question" : "questions"}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setChatMessages([]);
-                        setExpandedSourcesMsgId(null);
-                        if (chatScopeKey) {
-                          await apiFetch(
-                            `${BACKEND_URL}/api/chats?doc_ids=${encodeURIComponent(chatScopeKey)}`,
-                            { method: "DELETE" }
-                          ).catch(() => {});
-                        }
-                      }}
-                      disabled={chatMessages.length === 0 || isAiThinking}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
-                      title="Start a new conversation"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">restart_alt</span>
-                      <span>New Chat</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Suggested Follow-up Chips (once chat starts) */}
-                {currentDoc && currentDoc.samplePrompts && chatMessages.length > 0 && (
-                  <div className="px-4 py-2 bg-[#090d16]/80 border-b border-slate-800/60 overflow-x-auto flex items-center gap-2 no-scrollbar">
-                    <span className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider flex-shrink-0">
-                      Quick ask:
-                    </span>
-                    {currentDoc.samplePrompts.map((prompt, pIdx) => (
-                      <button
-                        key={pIdx}
-                        type="button"
-                        onClick={() => {
-                          setInputQuestion(prompt);
-                          chatInputRef.current?.focus();
-                        }}
-                        className="px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/50 text-[11px] text-slate-300 hover:text-white whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer"
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {/* Conversation Feed */}
-                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
-                  {chatMessages.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center p-4 sm:p-6 text-slate-400">
-                      <div className="w-full max-w-md space-y-4">
-                        <div className="text-center">
-                          <div className="w-12 h-12 rounded-2xl bg-indigo-950/60 border border-indigo-700/40 mx-auto flex items-center justify-center text-indigo-400 mb-3 shadow-lg">
-                            <span className="material-symbols-outlined text-2xl">neurology</span>
-                          </div>
-                          {currentDoc && (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[10px] font-label-code text-cyan-300 mb-2">
-                              {currentDoc.category}
-                            </span>
-                          )}
-                          <h2 className="font-headline-sm text-base font-semibold text-slate-100 mb-1">
-                            {currentDoc ? `Ask about ${currentDoc.name}` : "No Document Selected"}
-                          </h2>
-                          <p className="text-xs text-slate-400">
-                            {currentDoc
-                              ? "Choose a starter question below or type your own to get clear answers with page links."
-                              : "Upload a PDF to start reading and asking questions."}
-                          </p>
-                        </div>
-
-                        {currentDoc &&
-                          currentDoc.executiveSummary &&
-                          !currentDoc.executiveSummary.startsWith("This document contains") && (
-                            <div className="rounded-2xl p-3.5 bg-slate-900/70 border border-slate-800/90 text-left space-y-1.5">
-                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
-                                <span className="material-symbols-outlined text-[15px]">
-                                  summarize
-                                </span>
-                                <span>Document Summary</span>
-                              </div>
-                              <p className="text-xs text-slate-300 leading-relaxed">
-                                {currentDoc.executiveSummary}
-                              </p>
-                            </div>
-                          )}
-
-                        {currentDoc && currentDoc.samplePrompts && (
-                          <div className="space-y-2">
-                            <div className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider px-1">
-                              Suggested Questions
-                            </div>
-                            {currentDoc.samplePrompts.map((prompt, idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => submitQuestion(prompt)}
-                                className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/80 hover:bg-indigo-950/50 border border-slate-800 hover:border-indigo-500/50 text-xs text-slate-200 flex items-center justify-between gap-2 transition-all cursor-pointer group"
-                              >
-                                <span className="line-clamp-2">{prompt}</span>
-                                <span className="material-symbols-outlined text-[16px] text-indigo-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0">
-                                  arrow_forward
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    chatMessages.map((msg, msgIdx) => {
-                      const isUser = msg.sender === "user";
-                      const sourcesOpen = expandedSourcesMsgId === msg.id;
-                      const prevUserPrompt = !isUser
-                        ? [...chatMessages.slice(0, msgIdx)]
-                            .reverse()
-                            .find((m) => m.sender === "user")?.text
-                        : undefined;
-
-                      return (
-                        <div
-                          key={msg.id}
-                          className={`flex flex-col ${
-                            isUser ? "items-end" : "items-start"
-                          } space-y-1.5`}
-                        >
-                          {/* Sender & Timestamp Header */}
-                          <div className="flex items-center justify-between w-full px-1">
-                            {isUser ? (
-                              <div className="ml-auto flex items-center gap-2 text-[11px] font-label-code text-slate-400">
-                                <span>{msg.timestamp}</span>
-                                <span>•</span>
-                                <span className="font-semibold text-slate-200">
-                                  {user?.firstName || "You"}
-                                </span>
-                                <span className="w-5 h-5 rounded-full bg-indigo-600/80 text-white text-[10px] font-bold flex items-center justify-center">
-                                  {(user?.firstName?.[0] || "Y").toUpperCase()}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-between w-full">
-                                <div className="flex items-center gap-2 text-[11px] font-label-code text-slate-400">
-                                  <span className="w-5 h-5 rounded-md bg-gradient-to-tr from-indigo-500 to-cyan-400 text-white flex items-center justify-center">
-                                    <span className="material-symbols-outlined text-[13px]">
-                                      auto_awesome
-                                    </span>
-                                  </span>
-                                  <span className="font-semibold text-slate-200">
-                                    Document Assistant
-                                  </span>
-                                  <span>•</span>
-                                  <span>{msg.timestamp}</span>
-                                </div>
-
-                                {msg.text && (
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSpeakAnswer(msg.id, msg.text)}
-                                      disabled={loadingVoiceMsgId === msg.id}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 disabled:opacity-60 transition-colors cursor-pointer"
-                                      title={
-                                        loadingVoiceMsgId === msg.id
-                                          ? "Preparing natural voice..."
-                                          : speakingMsgId === msg.id
-                                          ? "Stop reading"
-                                          : "Listen with natural voice"
-                                      }
-                                    >
-                                      <span className="material-symbols-outlined text-[13px]">
-                                        {loadingVoiceMsgId === msg.id
-                                          ? "hourglass_top"
-                                          : speakingMsgId === msg.id
-                                          ? "stop_circle"
-                                          : "volume_up"}
-                                      </span>
-                                      <span>
-                                        {loadingVoiceMsgId === msg.id
-                                          ? "Loading..."
-                                          : speakingMsgId === msg.id
-                                          ? "Stop"
-                                          : "Listen"}
-                                      </span>
-                                    </button>
-                                    {prevUserPrompt && (
-                                      <button
-                                        type="button"
-                                        onClick={() => submitQuestion(prevUserPrompt)}
-                                        disabled={isAiThinking}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 disabled:opacity-40 transition-colors cursor-pointer"
-                                        title="Regenerate answer"
-                                      >
-                                        <span className="material-symbols-outlined text-[13px]">
-                                          refresh
-                                        </span>
-                                        <span>Regenerate</span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(msg.text);
-                                        setCopiedMsgId(msg.id);
-                                        setTimeout(() => setCopiedMsgId(null), 2000);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-label-code text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
-                                      title="Copy answer"
-                                    >
-                                      <span className="material-symbols-outlined text-[13px]">
-                                        {copiedMsgId === msg.id ? "check" : "content_copy"}
-                                      </span>
-                                      <span>{copiedMsgId === msg.id ? "Copied" : "Copy"}</span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Message Bubble / Card */}
-                          <div
-                            className={`rounded-2xl p-4 ${
-                              isUser
-                                ? "max-w-[85%] bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-tr-sm shadow-md text-xs sm:text-sm leading-relaxed"
-                                : "w-full glass-panel-elevated border border-slate-800/90 text-slate-200 rounded-tl-sm shadow-xl"
-                            }`}
-                          >
-                            {msg.text ? (
-                              isUser ? (
-                                <div className="whitespace-pre-line">{msg.text}</div>
-                              ) : (
-                                <FormattedMessage
-                                  text={msg.text}
-                                  onPageClick={(page) => handleCitationClick(page, `Page ${page}`)}
-                                />
-                              )
-                            ) : !isUser && isAiThinking ? (
-                              <div className="flex items-center gap-2.5 text-xs text-slate-300">
-                                <div className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
-                                <span>Reading your document...</span>
-                              </div>
-                            ) : null}
-
-                            {/* Friendly Sources Footer */}
-                            {!isUser && msg.citationPills && msg.citationPills.length > 0 && (
-                              <div className="mt-3.5 pt-3 border-t border-slate-800/80 space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap gap-1.5 items-center">
-                                    <span className="text-[10px] font-label-code text-slate-400 uppercase tracking-wider mr-0.5">
-                                      Sources:
-                                    </span>
-                                    {msg.citationPills.map((cit, cIdx) => (
-                                      <button
-                                        key={cIdx}
-                                        type="button"
-                                        onClick={() => handleCitationClick(cit.page, cit.tag, cit.docId)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 hover:border-indigo-400 text-indigo-200 hover:text-white text-[11px] font-label-code transition-all cursor-pointer shadow-sm group"
-                                        title={`Jump to ${cit.docName ? `${cit.docName} ` : ""}Page ${cit.page}`}
-                                      >
-                                        <span className="material-symbols-outlined text-[13px] text-cyan-400 group-hover:scale-110 transition-transform">
-                                          find_in_page
-                                        </span>
-                                        <span>{cit.tag}</span>
-                                      </button>
-                                    ))}
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExpandedSourcesMsgId(sourcesOpen ? null : msg.id)
-                                    }
-                                    className="text-[10px] font-label-code text-slate-400 hover:text-cyan-300 flex items-center gap-0.5 transition-colors cursor-pointer"
-                                  >
-                                    <span>{sourcesOpen ? "Hide excerpts" : "View excerpts"}</span>
-                                    <span className="material-symbols-outlined text-[14px]">
-                                      {sourcesOpen ? "expand_less" : "expand_more"}
-                                    </span>
-                                  </button>
-                                </div>
-
-                                {sourcesOpen && (
-                                  <div className="space-y-1.5 pt-1">
-                                    {msg.citationPills.map((cit, cIdx) => (
-                                      <button
-                                        key={cIdx}
-                                        type="button"
-                                        onClick={() => handleCitationClick(cit.page, cit.tag, cit.docId)}
-                                        className="w-full text-left p-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-900 border border-slate-800/80 transition-colors cursor-pointer"
-                                      >
-                                        <div className="text-[10px] font-label-code text-cyan-400 mb-0.5">
-                                          {cit.docName ? `${cit.docName} • Page ${cit.page}` : cit.tag}
-                                        </div>
-                                        <div className="text-[11px] text-slate-300 line-clamp-2">
-                                          {cit.textExcerpt}
-                                        </div>
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-
-                  <div ref={messagesEndRef} />
-                </div>
-
-                {/* Input Bar */}
-                <div className="p-3.5 sm:p-4 bg-[#0c101a] border-t border-slate-800">
-                  <form onSubmit={handleSendMessage} className="relative flex flex-col space-y-2">
-                    <div className="relative rounded-2xl bg-slate-900/90 border border-slate-800 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition-all p-3">
-                      <textarea
-                        ref={chatInputRef}
-                        id="chat-question-input"
-                        name="chat-question-input"
-                        aria-label="Ask a question about your PDF"
-                        value={inputQuestion}
-                        onChange={(e) => setInputQuestion(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            handleSendMessage();
-                          }
-                        }}
-                        disabled={!currentDoc}
-                        rows={2}
-                        placeholder={
-                          currentDoc
-                            ? `Ask a question about ${currentDoc.name}...`
-                            : "Upload a PDF above to start asking questions..."
-                        }
-                        className="w-full bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 resize-none focus:outline-none disabled:opacity-50"
-                      />
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {currentDoc && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setInputQuestion((q) =>
-                                  q.trim()
-                                    ? `${q.trim()} (on Page ${activePage}) `
-                                    : `Explain what is on Page ${activePage}`
-                                );
-                                chatInputRef.current?.focus();
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-slate-800/70 hover:bg-slate-800 text-[11px] flex items-center gap-1 transition-colors cursor-pointer text-slate-300 hover:text-white flex-shrink-0"
-                            >
-                              <span className="material-symbols-outlined text-[13px] text-indigo-400">
-                                bookmark
-                              </span>
-                              <span>Focus Page {activePage}</span>
-                            </button>
-                          )}
-                          {voiceSupported && currentDoc && (
-                            <button
-                              type="button"
-                              onClick={handleToggleVoiceInput}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0 ${
-                                isListening
-                                  ? "bg-red-500/20 border border-red-500/50 text-red-300 animate-pulse"
-                                  : "bg-slate-800/70 hover:bg-slate-800 text-slate-300 hover:text-white"
-                              }`}
-                              title={isListening ? "Stop voice input" : "Ask with voice"}
-                            >
-                              <span className="material-symbols-outlined text-[13px]">
-                                {isListening ? "mic_off" : "mic"}
-                              </span>
-                              <span>{isListening ? "Listening..." : "Voice"}</span>
-                            </button>
-                          )}
-                          <span className="hidden sm:inline text-[10px] text-slate-500 truncate">
-                            Enter to send • Shift+Enter for new line
-                          </span>
-                        </div>
-
-                        {isAiThinking ? (
-                          <button
-                            type="button"
-                            onClick={stopGenerating}
-                            className="px-4 py-1.5 rounded-xl bg-red-600/90 hover:bg-red-500 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer flex-shrink-0"
-                            title="Stop generating"
-                          >
-                            <span>Stop</span>
-                            <span className="material-symbols-outlined text-[15px]">stop_circle</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="submit"
-                            disabled={!inputQuestion.trim() || !currentDoc}
-                            className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-40 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer flex-shrink-0"
-                          >
-                            <span>Send</span>
-                            <span className="material-symbols-outlined text-[15px]">send</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              </section>
+              <ChatWindow
+                viewMode={viewMode}
+                chatWidth={chatWidth}
+                isResizingChat={isResizingChat}
+                chatSectionRef={chatSectionRef}
+                onStartResize={startResizeChat}
+                documents={documents}
+                currentDoc={currentDoc}
+                activeChatDocIds={activeChatDocIds}
+                isMultiDocChat={isMultiDocChat}
+                onChangeCompareDocIds={setCompareDocIds}
+                backendOnline={backendOnline}
+                isAiThinking={isAiThinking}
+                chatMessages={chatMessages}
+                inputQuestion={inputQuestion}
+                onInputChange={setInputQuestion}
+                onSubmitQuestion={submitQuestion}
+                onSendMessage={handleSendMessage}
+                onStopGenerating={stopGenerating}
+                onClearChat={async () => {
+                  setChatMessages([]);
+                  if (chatScopeKey) {
+                    await apiFetch(
+                      `${BACKEND_URL}/api/chats?doc_ids=${encodeURIComponent(chatScopeKey)}`,
+                      { method: "DELETE" }
+                    ).catch(() => {});
+                  }
+                }}
+                activePage={activePage}
+                onCitationClick={handleCitationClick}
+                onSendFeedback={(msgId, rating) => {
+                  const form = new FormData();
+                  form.append("scope_key", chatScopeKey);
+                  form.append("message_id", msgId);
+                  form.append("rating", rating);
+                  apiFetch(`${BACKEND_URL}/api/chat/feedback`, {
+                    method: "POST",
+                    body: form,
+                  }).catch(() => {});
+                }}
+                voiceSupported={voiceSupported}
+                isListening={isListening}
+                onToggleVoiceInput={handleToggleVoiceInput}
+                speakingMsgId={speakingMsgId}
+                loadingVoiceMsgId={loadingVoiceMsgId}
+                onSpeakAnswer={handleSpeakAnswer}
+                userFirstName={user?.firstName}
+                messagesEndRef={messagesEndRef}
+                chatInputRef={chatInputRef}
+              />
             )}
           </div>
 
@@ -2317,25 +2023,41 @@ export default function PDFDiscussPage() {
 
                 {/* Drag & Drop Box */}
                 <div
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    if (!isUploading) fileInputRef.current?.click();
+                  }}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
+                    if (isUploading) return;
                     const file = e.dataTransfer.files?.[0];
                     if (file) handleRealUpload(file);
                   }}
-                  className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer mb-6 group ${
+                  className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all mb-6 group ${
                     isUploading
-                      ? "border-cyan-500 bg-cyan-950/20"
-                      : "border-slate-700 hover:border-indigo-500 bg-slate-900/40 hover:bg-slate-900/80"
+                      ? "border-cyan-500/70 bg-cyan-950/20 cursor-wait"
+                      : "border-slate-700 hover:border-indigo-500 bg-slate-900/40 hover:bg-slate-900/80 cursor-pointer"
                   }`}
                 >
                   {isUploading ? (
-                    <div className="flex flex-col items-center justify-center space-y-3">
-                      <div className="w-12 h-12 border-3 border-indigo-500 border-t-cyan-400 rounded-full animate-spin"></div>
-                      <div className="text-sm font-semibold text-cyan-300">
-                        Processing your PDF...
+                    <div className="flex flex-col items-center justify-center space-y-4 w-full max-w-sm mx-auto">
+                      <div className="flex items-center justify-between w-full text-xs font-label-code">
+                        <span className="text-cyan-300 font-semibold flex items-center gap-2">
+                          <span className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                          Processing PDF
+                        </span>
+                        <span className="text-white font-bold text-sm tabular-nums">
+                          {uploadProgressPercent}%
+                        </span>
                       </div>
+
+                      <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/80">
+                        <div
+                          className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-400 transition-all duration-300 ease-out rounded-full"
+                          style={{ width: `${uploadProgressPercent}%` }}
+                        />
+                      </div>
+
                       <p className="text-xs text-slate-400 font-label-code">
                         {uploadProgressText || "Reading pages and preparing smart search..."}
                       </p>
@@ -2359,15 +2081,17 @@ export default function PDFDiscussPage() {
                 <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
                   <button
                     onClick={() => setUploadModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                    disabled={isUploading}
+                    className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-md transition-all cursor-pointer"
+                    disabled={isUploading}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-medium text-xs shadow-md transition-all cursor-pointer"
                   >
-                    Select File
+                    {isUploading ? `Uploading (${uploadProgressPercent}%)` : "Select File"}
                   </button>
                 </div>
               </div>
