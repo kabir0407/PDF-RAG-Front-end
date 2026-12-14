@@ -59,12 +59,6 @@ export default function Home() {
               href="#features"
               className="px-4 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors rounded-full"
             >
-              Console
-            </a>
-            <a
-              href="#features"
-              className="px-4 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors rounded-full"
-            >
               Features
             </a>
             <a
@@ -504,144 +498,179 @@ export default function Home() {
           id="pricing"
           className="w-full px-4 sm:px-8 lg:px-12 py-20 border-t border-slate-800/80"
         >
-          <div className="max-w-5xl mx-auto flex flex-col gap-10">
+          <div className="max-w-6xl mx-auto flex flex-col gap-10">
             <div className="text-center max-w-xl mx-auto">
               <span className="font-label-code text-xs text-cyan-400 uppercase tracking-wider block mb-1">
-                {"// WORKSPACE ACCESS"}
+                {"// WORKSPACE PLANS"}
               </span>
               <h2 className="font-headline-xl text-slate-100 mb-3">
                 Start Free, Scale Anytime
               </h2>
               <p className="font-body-md text-slate-400 mb-4">
-                Every core workspace feature is included out of the box with
-                private per-user authentication.
+                Simple monthly plans with private per-user authentication, Vision OCR, and neural voice playback.
               </p>
             </div>
 
-            {/* Plan Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-              {/* Included Workspace Tier */}
-              <div className="rounded-2xl p-6 bg-slate-900 border-2 border-indigo-500/80 flex flex-col justify-between shadow-2xl relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 text-slate-950 font-label-code text-[11px] font-bold uppercase tracking-wider shadow-md">
-                  Included Now
-                </div>
+            {/* 3-Tier Plan Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+              {/* Free Tier */}
+              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 flex flex-col justify-between shadow-lg">
                 <div>
-                  <div className="flex justify-between items-center mb-3 pt-2">
-                    <span className="font-headline-md text-slate-100">
-                      Personal Workspace
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 font-label-code text-xs border border-indigo-500/30">
-                      Full Feature Set
+                  <div className="flex justify-between items-center mb-3 pt-1">
+                    <span className="font-headline-md text-slate-100">Free</span>
+                    <span className="px-2.5 py-0.5 rounded bg-slate-800 font-label-code text-xs text-slate-300">
+                      Starter
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1 mb-4">
                     <span className="font-display-hero text-slate-100">$0</span>
-                    <span className="text-xs text-slate-500 font-label-code">
-                      /free tier
-                    </span>
+                    <span className="text-xs text-slate-500 font-label-code">/month</span>
                   </div>
                   <p className="text-xs text-slate-400 mb-6">
-                    Everything you need to read, search, listen to, and discuss
-                    your PDFs privately.
+                    Try out private PDF Q&amp;A, inline citations, and Vision OCR.
                   </p>
                   <ul className="space-y-3 text-xs text-slate-300">
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Upload searchable or scanned PDFs (up to 100 MB)
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      2 PDF uploads / month
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Single &amp; multi-document Compare PDFs chat
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      Up to 40 pages per PDF
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Inline PDF View, Text View &amp; extracted tables
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      25 AI questions / month
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Natural neural voice playback &amp; microphone dictation
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Saved chat history, share links &amp; .md / .json export
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      10 Vision OCR pages &amp; 3 voice plays / mo
                     </li>
                   </ul>
                 </div>
                 <Link
                   href="/pdf-discuss"
-                  className="mt-8 w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:opacity-95 text-white text-xs font-semibold text-center shadow-lg transition-all"
+                  className="mt-8 w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold text-center transition-colors border border-slate-700"
                 >
-                  Open PDF Discuss Workspace
+                  Start Free
                 </Link>
               </div>
 
-              {/* Self-Hosted Tier */}
-              <div className="rounded-2xl p-6 bg-slate-900/60 border border-slate-800 flex flex-col justify-between shadow-lg">
+              {/* Plus Tier */}
+              <div className="rounded-2xl p-6 bg-slate-900 border-2 border-indigo-500/80 flex flex-col justify-between shadow-2xl relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 text-slate-950 font-label-code text-[11px] font-bold uppercase tracking-wider shadow-md">
+                  Most Popular
+                </div>
                 <div>
                   <div className="flex justify-between items-center mb-3 pt-2">
-                    <span className="font-headline-md text-slate-100">
-                      Self-Hosted Stack
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded bg-slate-800 font-label-code text-xs text-slate-300">
-                      Your Own Keys
+                    <span className="font-headline-md text-slate-100">Plus</span>
+                    <span className="px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 font-label-code text-xs border border-indigo-500/30">
+                      Daily Research
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1 mb-4">
-                    <span className="font-display-hero text-slate-100">
-                      BYO
-                    </span>
-                    <span className="text-xs text-slate-500 font-label-code">
-                      /API keys
-                    </span>
+                    <span className="font-display-hero text-slate-100">$12</span>
+                    <span className="text-xs text-slate-500 font-label-code">/month</span>
                   </div>
                   <p className="text-xs text-slate-400 mb-6">
-                    Run the Next.js frontend and FastAPI + ChromaDB backend on
-                    your own infrastructure.
+                    Built for students, researchers, and everyday multi-PDF analysis.
                   </p>
                   <ul className="space-y-3 text-xs text-slate-300">
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Bring your own Google Gemini API key
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      40 PDF uploads / month
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Clerk JWT verification &amp; per-user SQLite isolation
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      Up to 300 pages per PDF
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Docker-ready FastAPI backend + persistent ChromaDB
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      500 AI questions / month
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">
-                        check
-                      </span>
-                      Full control over uploaded files &amp; retention rules
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      150 Vision OCR pages / month
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      40 neural voice playbacks / month
                     </li>
                   </ul>
                 </div>
-                <a
-                  href="#features"
-                  className="mt-8 w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold text-center transition-colors border border-slate-700"
+                <Link
+                  href="/pdf-discuss?upgrade=plus"
+                  className="mt-8 w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:opacity-95 text-white text-xs font-semibold text-center shadow-lg transition-all"
                 >
-                  Try Interactive Preview
-                </a>
+                  Upgrade to Plus
+                </Link>
               </div>
+
+              {/* Pro Tier */}
+              <div className="rounded-2xl p-6 bg-slate-900/80 border border-cyan-500/40 flex flex-col justify-between shadow-xl">
+                <div>
+                  <div className="flex justify-between items-center mb-3 pt-1">
+                    <span className="font-headline-md text-slate-100">Pro</span>
+                    <span className="px-2.5 py-0.5 rounded bg-cyan-950/70 text-cyan-300 font-label-code text-xs border border-cyan-500/30">
+                      Power Users
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1 mb-4">
+                    <span className="font-display-hero text-slate-100">$29</span>
+                    <span className="text-xs text-slate-500 font-label-code">/month</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mb-6">
+                    High-volume document intelligence for heavy readers &amp; teams.
+                  </p>
+                  <ul className="space-y-3 text-xs text-slate-300">
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      150 PDF uploads / month
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      Up to 1,000 pages per PDF
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      2,000 AI questions / month
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      500 Vision OCR pages / month
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-cyan-400 text-[17px]">check</span>
+                      150 neural voice playbacks / month
+                    </li>
+                  </ul>
+                </div>
+                <Link
+                  href="/pdf-discuss?upgrade=pro"
+                  className="mt-8 w-full py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold text-center transition-colors border border-cyan-500/40"
+                >
+                  Upgrade to Pro
+                </Link>
+              </div>
+            </div>
+
+            {/* Compact Self-Hosted Note */}
+            <div className="rounded-2xl p-5 bg-slate-900/40 border border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="font-headline-sm text-sm text-slate-100">Self-Hosted Stack (BYO API Keys)</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-800 font-label-code text-[10px] text-slate-300">Open Source</span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Run the Next.js frontend and FastAPI + ChromaDB backend on your own infrastructure with your own Gemini API key.
+                </p>
+              </div>
+              <a
+                href="#features"
+                className="shrink-0 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-colors"
+              >
+                Explore Features
+              </a>
             </div>
           </div>
         </section>

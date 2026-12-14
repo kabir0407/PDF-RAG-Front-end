@@ -25,6 +25,7 @@ export interface ChatDocSummary {
   name: string;
   category: string;
   totalPages: number;
+  status?: "ready" | "indexing";
   executiveSummary?: string;
   samplePrompts: string[];
 }
@@ -44,6 +45,11 @@ export interface ChatWindowProps {
 
   backendOnline: boolean | null;
   isAiThinking: boolean;
+  isProcessingDoc?: boolean;
+  processingPercent?: number;
+  processingText?: string;
+  isChatLocked?: boolean;
+  onOpenUpgrade?: () => void;
   chatMessages: ChatMessage[];
   inputQuestion: string;
   onInputChange: (val: string) => void;
@@ -81,6 +87,11 @@ export default function ChatWindow({
   onChangeCompareDocIds,
   backendOnline,
   isAiThinking,
+  isProcessingDoc = false,
+  processingPercent = 0,
+  processingText = "",
+  isChatLocked = false,
+  onOpenUpgrade,
   chatMessages,
   inputQuestion,
   onInputChange,
@@ -293,7 +304,41 @@ export default function ChatWindow({
         role="log"
         aria-label="Conversation"
       >
-        {chatMessages.length === 0 ? (
+        {isProcessingDoc ? (
+          <div className="h-full flex flex-col items-center justify-center p-4 sm:p-6 text-slate-300">
+            <div className="w-full max-w-md rounded-2xl bg-slate-900/80 border border-cyan-500/30 p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+                  <span className="font-headline-sm text-sm font-semibold text-white">
+                    Processing PDF...
+                  </span>
+                </div>
+                <span className="font-label-code text-sm font-bold text-cyan-300 tabular-nums">
+                  {processingPercent}%
+                </span>
+              </div>
+
+              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/80">
+                <div
+                  className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-400 transition-all duration-300 ease-out rounded-full"
+                  style={{ width: `${processingPercent}%` }}
+                />
+              </div>
+
+              <p className="text-xs text-slate-300 font-label-code">
+                {processingText || "Reading, extracting content, chunking, and indexing..."}
+              </p>
+
+              <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2 text-[11px] text-slate-400">
+                <span className="material-symbols-outlined text-[15px] text-indigo-400">lock_clock</span>
+                <span>
+                  You can preview the PDF on the left. Chat will unlock automatically when indexing completes.
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : chatMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center p-2 sm:p-6 text-slate-400">
             <div className="w-full max-w-lg space-y-5">
               <div className="text-center">
@@ -339,8 +384,9 @@ export default function ChatWindow({
                       <button
                         key={idx}
                         type="button"
+                        disabled={isProcessingDoc || isChatLocked}
                         onClick={() => onSubmitQuestion(prompt)}
-                        className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/75 hover:bg-indigo-950/50 border border-slate-800/90 hover:border-indigo-500/50 text-xs text-slate-200 flex items-center justify-between gap-3 transition-all cursor-pointer group"
+                        className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/75 hover:bg-indigo-950/50 border border-slate-800/90 hover:border-indigo-500/50 disabled:opacity-45 disabled:cursor-not-allowed text-xs text-slate-200 flex items-center justify-between gap-3 transition-all cursor-pointer group"
                       >
                         <span className="line-clamp-2 leading-snug">{prompt}</span>
                         <span className="material-symbols-outlined text-[16px] text-indigo-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0">
@@ -601,7 +647,7 @@ export default function ChatWindow({
       )}
 
       {/* Quick Ask Follow-up Chips (above composer) */}
-      {currentDoc && currentDoc.samplePrompts && chatMessages.length > 0 && (
+      {currentDoc && currentDoc.samplePrompts && chatMessages.length > 0 && !isProcessingDoc && !isChatLocked && (
         <div className="px-4 pt-2 pb-1 bg-[#0c101a] border-t border-slate-800/70 overflow-x-auto flex items-center gap-1.5 no-scrollbar">
           <span className="text-[10px] font-label-code text-slate-500 uppercase tracking-wider flex-shrink-0 mr-1">
             Quick ask:
@@ -619,6 +665,29 @@ export default function ChatWindow({
               {prompt}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Free-Tier Chat Lock Banner */}
+      {isChatLocked && !isProcessingDoc && (
+        <div className="px-4 py-2.5 bg-amber-950/40 border-t border-amber-500/30 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-200 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-amber-400 flex-shrink-0">
+              lock
+            </span>
+            <span className="leading-snug">
+              Free-tier question limit reached. You can still view your PDFs and previous conversations.
+            </span>
+          </div>
+          {onOpenUpgrade && (
+            <button
+              type="button"
+              onClick={onOpenUpgrade}
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+            >
+              Upgrade Plan
+            </button>
+          )}
         </div>
       )}
 
@@ -643,10 +712,14 @@ export default function ChatWindow({
                   onSendMessage();
                 }
               }}
-              disabled={!currentDoc}
+              disabled={!currentDoc || isProcessingDoc || isChatLocked}
               rows={1}
               placeholder={
-                currentDoc
+                isProcessingDoc
+                  ? `Processing PDF (${processingPercent}%) — chat will unlock when ready...`
+                  : isChatLocked
+                  ? "Free-tier question limit reached. Upgrade to continue chatting..."
+                  : currentDoc
                   ? `Ask a question about ${currentDoc.name}...`
                   : "Upload a PDF above to start asking questions..."
               }
@@ -658,6 +731,7 @@ export default function ChatWindow({
                 {currentDoc && (
                   <button
                     type="button"
+                    disabled={isProcessingDoc || isChatLocked}
                     onClick={() => {
                       const trimmed = inputQuestion.trim();
                       onInputChange(
@@ -667,7 +741,7 @@ export default function ChatWindow({
                       );
                       chatInputRef.current?.focus();
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-slate-800/70 hover:bg-slate-800 text-[11px] flex items-center gap-1 transition-colors cursor-pointer text-slate-300 hover:text-white flex-shrink-0"
+                    className="px-2.5 py-1 rounded-lg bg-slate-800/70 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] flex items-center gap-1 transition-colors cursor-pointer text-slate-300 hover:text-white flex-shrink-0"
                   >
                     <span className="material-symbols-outlined text-[13px] text-indigo-400">
                       bookmark
@@ -678,8 +752,9 @@ export default function ChatWindow({
                 {voiceSupported && currentDoc && (
                   <button
                     type="button"
+                    disabled={isProcessingDoc || isChatLocked}
                     onClick={onToggleVoiceInput}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0 ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
                       isListening
                         ? "bg-red-500/20 border border-red-500/50 text-red-300 animate-pulse"
                         : "bg-slate-800/70 hover:bg-slate-800 text-slate-300 hover:text-white"
@@ -712,7 +787,7 @@ export default function ChatWindow({
               ) : (
                 <button
                   type="submit"
-                  disabled={!inputQuestion.trim() || !currentDoc}
+                  disabled={!inputQuestion.trim() || !currentDoc || isProcessingDoc || isChatLocked}
                   className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-40 text-white font-medium text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer flex-shrink-0"
                 >
                   <span>Send</span>

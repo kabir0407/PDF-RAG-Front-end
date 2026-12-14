@@ -4,124 +4,20 @@ import { useState, useRef, useEffect, useSyncExternalStore, useCallback } from "
 import Link from "next/link";
 import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
 import ChatWindow, { type ChatMessage } from "../components/ChatWindow";
-
-// Dynamic Document Definition
-interface DocumentPage {
-  pageNumber: number;
-  title: string;
-  text: string;
-  paragraphs: string[];
-  tableData?: { headers: string[]; rows: string[][] } | null;
-  width?: number;
-  height?: number;
-  highlightTag?: string;
-  highlightText?: string;
-}
-
-interface DocumentData {
-  id: string;
-  name: string;
-  category: string;
-  executiveSummary?: string;
-  keyTakeaways?: string[];
-  totalPages: number;
-  fileSize: string;
-  uploadDate: string;
-  status: "ready" | "indexing";
-  ragChunks: number;
-  confidence: string;
-  pages: { [key: number]: DocumentPage };
-  samplePrompts: string[];
-}
-
-interface SearchResult {
-  text: string;
-  page: number;
-  section: string;
-  score: number;
-}
-
-interface ApiPagePayload {
-  title?: string;
-  text?: string;
-  paragraphs?: string[];
-  tableData?: { headers: string[]; rows: string[][] } | null;
-}
-
-interface ApiDocumentPayload {
-  id: string;
-  name: string;
-  category?: string;
-  executiveSummary?: string;
-  keyTakeaways?: string[];
-  totalPages?: number;
-  fileSize?: string;
-  ragChunks?: number;
-  confidence?: string;
-  samplePrompts?: string[];
-  pages?: Record<string, ApiPagePayload>;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function renderHighlightedText(text: string, query: string) {
-  const trimmed = query.trim();
-  if (!trimmed) return text;
-  const regex = new RegExp(`(${escapeRegExp(trimmed)})`, "gi");
-  const parts = text.split(regex);
-  return parts.map((part, idx) =>
-    part.toLowerCase() === trimmed.toLowerCase() ? (
-      <mark key={idx} className="bg-amber-400/30 text-amber-100 px-0.5 rounded">
-        {part}
-      </mark>
-    ) : (
-      part
-    )
-  );
-}
-
-function mapApiDocument(d: ApiDocumentPayload, uploadDateLabel = "Uploaded File"): DocumentData {
-  return {
-    id: d.id,
-    name: d.name,
-    category: d.category || "Uploaded PDF",
-    executiveSummary: d.executiveSummary || "",
-    keyTakeaways: Array.isArray(d.keyTakeaways) ? d.keyTakeaways : [],
-    totalPages: d.totalPages || 1,
-    fileSize: d.fileSize || "1.0 MB",
-    uploadDate: uploadDateLabel,
-    status: "ready",
-    ragChunks: d.ragChunks ?? 0,
-    // Confidence is real (retrieval-based) or unknown — never a fabricated 99.8%.
-    confidence: d.confidence ? String(d.confidence) : "Not measured",
-    samplePrompts: d.samplePrompts || [
-      "Summarize the key findings of this document",
-      "What are the main numbers, figures, or dates?",
-      "Extract critical obligations, conditions, or risk factors",
-    ],
-    pages: Object.fromEntries(
-      Object.entries(d.pages || {}).map(([k, p]) => [
-        Number(k),
-        {
-          pageNumber: Number(k),
-          title: p.title || `Page ${k}`,
-          text: p.text || "",
-          paragraphs:
-            p.paragraphs && p.paragraphs.length > 0
-              ? p.paragraphs
-              : p.text
-              ? [p.text]
-              : ["No text extracted on this page."],
-          tableData: p.tableData || null,
-          highlightTag: `Ref: P.${k}`,
-          highlightText: p.text ? p.text.slice(0, 80) : undefined,
-        },
-      ])
-    ),
-  };
-}
+import BillingModal, { type QuotaSummary } from "../components/BillingModal";
+import {
+  type DocumentData,
+  type SearchResult,
+  type ApiDocumentPayload,
+  type ToastItem,
+  escapeRegExp,
+  renderHighlightedText,
+  mapApiDocument,
+} from "./types";
+import UploadModal from "./components/UploadModal";
+import { ShareModal, ExportModal } from "./components/ShareExportModals";
+import DeleteConfirmModal from "./components/DeleteConfirmModal";
+import ToastContainer from "./components/ToastContainer";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
 const subscribeNoop = () => () => {};
@@ -210,6 +106,25 @@ export default function PDFDiscussPage() {
   const [isSearchingDoc, setIsSearchingDoc] = useState<boolean>(false);
   const [searchDropdownOpen, setSearchDropdownOpen] = useState<boolean>(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastSeqRef = useRef<number>(1);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback(
+    (type: ToastItem["type"], message: string) => {
+      toastSeqRef.current += 1;
+      const id = `toast-${toastSeqRef.current}`;
+      setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4500);
+    },
+    []
+  );
 
   // Modals & Upload
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
@@ -217,6 +132,8 @@ export default function PDFDiscussPage() {
   const [uploadProgressPercent, setUploadProgressPercent] = useState<number>(0);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingProtectedFile, setPendingProtectedFile] = useState<File | null>(null);
+  const [pdfPassword, setPdfPassword] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
@@ -252,13 +169,95 @@ export default function PDFDiscussPage() {
   const abortRef = useRef<AbortController | null>(null);
   const cancelKeyRef = useRef<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [quota, setQuota] = useState<{
-    enabled: boolean;
-    plan: string;
-    limits: { pdfs: number; max_pages: number; questions: number; ocr_pages: number; tts_plays: number };
-    used: { pdfs: number; questions: number; ocr_pages: number; tts_plays: number };
-    remaining: { pdfs: number; questions: number; ocr_pages: number; tts_plays: number };
-  } | null>(null);
+  const [quota, setQuota] = useState<QuotaSummary | null>(null);
+  const [billingModalOpen, setBillingModalOpen] = useState(false);
+  const [highlightedPlan, setHighlightedPlan] = useState<"plus" | "pro" | null>(null);
+
+  // Background PDF processing state (shown in ChatWindow while PDF preview is active)
+  const [isProcessingDoc, setIsProcessingDoc] = useState<boolean>(false);
+  const [processingPercent, setProcessingPercent] = useState<number>(0);
+  const [processingText, setProcessingText] = useState<string>("");
+
+  // Free-tier quota lock flags
+  const isFreeTier = Boolean(quota?.enabled && quota.plan === "free");
+  const isUploadLocked = Boolean(isFreeTier && quota && quota.remaining.pdfs <= 0);
+  const isChatLocked = Boolean(isFreeTier && quota && quota.remaining.questions <= 0);
+
+  const openUploadOrUpgrade = () => {
+    if (isUploadLocked) {
+      setHighlightedPlan("plus");
+      setBillingModalOpen(true);
+      addToast("info", "Free-tier upload limit reached. Upgrade to upload more PDFs.");
+      return;
+    }
+    setUploadError(null);
+    setUploadModalOpen(true);
+  };
+
+  // Restore saved workspace preferences on mount
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const savedWidth = Number(window.localStorage.getItem("pdf_discuss_chat_width"));
+        if (Number.isFinite(savedWidth) && savedWidth >= 380 && savedWidth <= 1100) {
+          setChatWidth(savedWidth);
+        }
+        const savedView = window.localStorage.getItem("pdf_discuss_view_mode");
+        if (savedView === "split" || savedView === "viewer-focus" || savedView === "chat-focus") {
+          setViewMode(savedView);
+        }
+        const savedCanvas = window.localStorage.getItem("pdf_discuss_canvas_mode");
+        if (savedCanvas === "native" || savedCanvas === "text") {
+          setCanvasViewMode(savedCanvas);
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("pdf_discuss_chat_width", String(chatWidth));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [chatWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("pdf_discuss_view_mode", viewMode);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("pdf_discuss_canvas_mode", canvasViewMode);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [canvasViewMode]);
+
+  // Open BillingModal automatically when arriving via /pdf-discuss?upgrade=plus|pro
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const upg = params.get("upgrade");
+    if (upg === "plus" || upg === "pro") {
+      const id = window.setTimeout(() => {
+        setHighlightedPlan(upg);
+        setBillingModalOpen(true);
+        params.delete("upgrade");
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+        window.history.replaceState({}, "", nextUrl);
+      }, 0);
+      return () => window.clearTimeout(id);
+    }
+  }, []);
 
   const refreshQuota = useCallback(async () => {
     try {
@@ -270,7 +269,7 @@ export default function PDFDiscussPage() {
     } catch {
       // ignore offline
     }
-  }, [apiFetch]);
+  }, [apiFetch, setQuota]);
 
   // Active Document & Multi-Document Chat Scope
   const currentDoc = documents.find((d) => d.id === selectedDocId) || documents[0] || null;
@@ -288,6 +287,9 @@ export default function PDFDiscussPage() {
   // Fetch the active PDF binary with the Clerk JWT so <iframe> and new-tab links work under REQUIRE_AUTH=true.
   useEffect(() => {
     if (!currentDoc) return;
+    if (currentDoc.status === "indexing" && pdfBlobState?.docId === currentDoc.id) {
+      return;
+    }
     const docId = currentDoc.id;
     let ignore = false;
     let createdUrl: string | null = null;
@@ -317,7 +319,7 @@ export default function PDFDiscussPage() {
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [currentDoc, apiFetch]);
+  }, [currentDoc, apiFetch, pdfBlobState?.docId]);
 
   // 1. Fetch real documents from backend on load (supporting ?doc=<id> deep-links)
   useEffect(() => {
@@ -330,7 +332,13 @@ export default function PDFDiscussPage() {
     const loadDocuments = async () => {
       try {
         const res = await apiFetch(`${BACKEND_URL}/api/documents`);
-        if (!res.ok || ignore) return;
+        if (!res.ok) {
+          if (!ignore && res.status >= 500) {
+            addToast("error", "Unable to load your documents right now.");
+          }
+          return;
+        }
+        if (ignore) return;
         const data = await res.json();
         if (ignore) return;
 
@@ -355,7 +363,9 @@ export default function PDFDiscussPage() {
           setSelectedDocId(null);
         }
       } catch {
-        // Backend not reached, documents remain empty
+        if (!ignore) {
+          addToast("error", "Could not reach the document service. Check your connection.");
+        }
       }
     };
 
@@ -363,7 +373,73 @@ export default function PDFDiscussPage() {
     return () => {
       ignore = true;
     };
-  }, [apiFetch]);
+  }, [apiFetch, addToast]);
+
+  // Global keyboard shortcuts: Escape closes modals, Ctrl/Cmd+K focuses search, Left/Right flips pages
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (deleteConfirmDoc && !deletingDocId) {
+          setDeleteConfirmDoc(null);
+          return;
+        }
+        if (exportModalOpen) {
+          setExportModalOpen(false);
+          return;
+        }
+        if (shareModalOpen) {
+          setShareModalOpen(false);
+          return;
+        }
+        if (uploadModalOpen && !isUploading) {
+          setUploadModalOpen(false);
+          return;
+        }
+        if (billingModalOpen) {
+          setBillingModalOpen(false);
+          return;
+        }
+        if (searchDropdownOpen) {
+          setSearchDropdownOpen(false);
+          return;
+        }
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isTyping || !currentDoc) return;
+
+      if (e.key === "ArrowLeft") {
+        setActivePage((p) => Math.max(1, p - 1));
+      } else if (e.key === "ArrowRight") {
+        setActivePage((p) => Math.min(currentDoc.totalPages, p + 1));
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    deleteConfirmDoc,
+    deletingDocId,
+    exportModalOpen,
+    shareModalOpen,
+    uploadModalOpen,
+    isUploading,
+    billingModalOpen,
+    searchDropdownOpen,
+    currentDoc,
+  ]);
 
   // Real backend health (replaces hardcoded "AI Ready"; F15)
   useEffect(() => {
@@ -411,7 +487,13 @@ export default function PDFDiscussPage() {
         const res = await apiFetch(
           `${BACKEND_URL}/api/documents/${currentDoc.id}/search?q=${encodeURIComponent(query)}`
         );
-        if (!res.ok || ignore) return;
+        if (!res.ok) {
+          if (!ignore && res.status >= 500) {
+            addToast("error", "Document search is temporarily unavailable.");
+          }
+          return;
+        }
+        if (ignore) return;
         const data = await res.json();
         if (!ignore && Array.isArray(data.results)) {
           setSearchResults(data.results);
@@ -428,7 +510,7 @@ export default function PDFDiscussPage() {
       ignore = true;
       clearTimeout(timer);
     };
-  }, [docSearchQuery, currentDoc, apiFetch]);
+  }, [docSearchQuery, currentDoc, apiFetch, addToast]);
 
   // Close search dropdown on outside click
   useEffect(() => {
@@ -473,7 +555,13 @@ export default function PDFDiscussPage() {
         const res = await apiFetch(
           `${BACKEND_URL}/api/chats?doc_ids=${encodeURIComponent(chatScopeKey)}`
         );
-        if (!res.ok || ignore) return;
+        if (!res.ok) {
+          if (!ignore && res.status >= 500) {
+            addToast("error", "Unable to load saved chat history.");
+          }
+          return;
+        }
+        if (ignore) return;
         const data = await res.json();
         if (!ignore && Array.isArray(data.messages)) {
           setChatMessages(data.messages);
@@ -487,7 +575,7 @@ export default function PDFDiscussPage() {
     return () => {
       ignore = true;
     };
-  }, [chatScopeKey, apiFetch]);
+  }, [chatScopeKey, apiFetch, addToast]);
 
   // Handle citation click -> switch doc if needed and jump to page
   const handleCitationClick = (page: number, tag: string, docId?: string) => {
@@ -565,7 +653,16 @@ export default function PDFDiscussPage() {
       }
       const audioBlob = await res.blob();
       const objectUrl = URL.createObjectURL(audioBlob);
+      if (ttsCacheRef.current.size >= 20) {
+        const oldestKey = ttsCacheRef.current.keys().next().value;
+        if (oldestKey) {
+          const oldestUrl = ttsCacheRef.current.get(oldestKey);
+          if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+          ttsCacheRef.current.delete(oldestKey);
+        }
+      }
       ttsCacheRef.current.set(msgId, objectUrl);
+      void refreshQuota();
 
       const audio = new Audio(objectUrl);
       audioPlayerRef.current = audio;
@@ -680,16 +777,24 @@ export default function PDFDiscussPage() {
         setChatMessages([]);
       }
       setDeleteConfirmDoc(null);
+      addToast("success", `Deleted "${deleteConfirmDoc.name}".`);
     } catch {
-      alert("Could not delete the document. Please try again.");
+      addToast("error", "Could not delete the document. Please try again.");
     } finally {
       setDeletingDocId(null);
     }
   };
 
-  // Real Async Upload Handler with live percentage progress
-  const handleRealUpload = async (file: File) => {
-    if (isUploading) return;
+  // Real Async Upload Handler: closes modal after upload, previews PDF, and tracks processing in ChatWindow
+  const handleRealUpload = async (file: File, password?: string) => {
+    if (isUploading || isProcessingDoc) return;
+    if (isUploadLocked) {
+      setUploadModalOpen(false);
+      setHighlightedPlan("plus");
+      setBillingModalOpen(true);
+      addToast("info", "Free-tier upload limit reached. Upgrade to upload more PDFs.");
+      return;
+    }
     if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
       setUploadError("Please choose a valid PDF (.pdf) file.");
       return;
@@ -697,16 +802,22 @@ export default function PDFDiscussPage() {
 
     setUploadError(null);
     setIsUploading(true);
-    setUploadProgressPercent(2);
-    setUploadProgressText("Uploading PDF...");
+    setUploadProgressPercent(5);
+    setUploadProgressText(password ? "Unlocking & uploading PDF..." : "Uploading PDF...");
+
+    let uploadedDocId: string | null = null;
+    let localPreviewUrl: string | null = null;
 
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (password) {
+        formData.append("password", password);
+      }
 
       const token = await getToken().catch(() => null);
 
-      // 1. Upload file with XHR to track transfer progress (0% -> 20%)
+      // 1. Upload file with XHR to track transfer progress (0% -> 100%)
       const queuedData = await new Promise<{ doc_id: string; job_id: string }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", `${BACKEND_URL}/api/documents/upload-async`);
@@ -715,9 +826,9 @@ export default function PDFDiscussPage() {
         }
         xhr.upload.onprogress = (ev) => {
           if (ev.lengthComputable && ev.total > 0) {
-            const pct = Math.max(2, Math.min(20, Math.round((ev.loaded / ev.total) * 20)));
+            const pct = Math.max(5, Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
             setUploadProgressPercent(pct);
-            setUploadProgressText(`Uploading PDF... ${Math.round((ev.loaded / ev.total) * 100)}%`);
+            setUploadProgressText(`Uploading PDF... ${pct}%`);
           }
         };
         xhr.onload = () => {
@@ -733,6 +844,13 @@ export default function PDFDiscussPage() {
               const parsed = JSON.parse(xhr.responseText);
               if (parsed?.detail) detail = parsed.detail;
             } catch {}
+            if (xhr.status === 422 && /password-protected|incorrect pdf password/i.test(detail)) {
+              setPendingProtectedFile(file);
+              if (/this pdf is password-protected/i.test(detail)) {
+                reject(new Error("__PASSWORD_PROMPT__"));
+                return;
+              }
+            }
             reject(new Error(detail));
           }
         };
@@ -744,11 +862,51 @@ export default function PDFDiscussPage() {
       if (!docId) {
         throw new Error("Upload did not return a document ID.");
       }
+      uploadedDocId = docId;
+      setPendingProtectedFile(null);
+      setPdfPassword("");
 
-      setUploadProgressPercent(22);
-      setUploadProgressText("Queued for processing...");
+      // Upload finished in local/Supabase storage -> close modal & immediately preview PDF
+      // (For password-unlocked PDFs, skip the encrypted local File blob and let the viewer load the unlocked copy from backend)
+      setPdfBlobError(null);
+      if (!password) {
+        localPreviewUrl = URL.createObjectURL(file);
+        setPdfBlobState({ docId, url: localPreviewUrl });
+      } else {
+        setPdfBlobState(null);
+      }
 
-      // 2. Poll /api/documents/{doc_id}/status until ready or failed (22% -> 99%)
+      const pendingDoc: DocumentData = {
+        id: docId,
+        name: file.name,
+        category: "Processing PDF",
+        totalPages: 1,
+        fileSize: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
+        uploadDate: "Just now",
+        status: "indexing",
+        ragChunks: 0,
+        confidence: "Indexing...",
+        pages: {},
+        samplePrompts: [],
+      };
+      setDocuments((prev) => [pendingDoc, ...prev.filter((d) => d.id !== docId)]);
+      setSelectedDocId(docId);
+      setActivePage(1);
+      setCanvasViewMode("native");
+      if (viewMode === "chat-focus") {
+        setViewMode("split");
+      }
+      setChatMessages([]);
+      setUploadModalOpen(false);
+      setIsUploading(false);
+      setUploadProgressPercent(0);
+      setUploadProgressText("");
+
+      setIsProcessingDoc(true);
+      setProcessingPercent(5);
+      setProcessingText("Reading & extracting PDF pages...");
+
+      // 2. Poll /api/documents/{doc_id}/status until ready or failed (5% -> 99%)
       const maxTotalMs = 15 * 60 * 1000;
       const maxIdleMs = 3 * 60 * 1000;
       const startedAt = Date.now();
@@ -766,25 +924,25 @@ export default function PDFDiscussPage() {
           lastBackendProgress = backendProgress;
           lastProgressAt = Date.now();
         }
-        const mappedPct = Math.max(22, Math.min(98, 20 + Math.round(backendProgress * 0.78)));
-        setUploadProgressPercent((prev) => Math.max(prev, mappedPct));
+        const mappedPct = Math.max(5, Math.min(99, Math.round(backendProgress)));
+        setProcessingPercent((prev) => Math.max(prev, mappedPct));
 
         const stage = String(statusData?.job?.stage || "");
         if (stage.startsWith("extracting")) {
           const match = stage.match(/\((\d+\/\d+)\)/);
-          setUploadProgressText(
+          setProcessingText(
             match ? `Extracting & reading page ${match[1]}...` : "Extracting & reading PDF pages..."
           );
         } else if (stage === "indexing") {
-          setUploadProgressText("Indexing content for smart search...");
+          setProcessingText("Chunking, generating embeddings & indexing...");
         } else if (stage === "summarizing") {
-          setUploadProgressText("Generating summary & starter questions...");
+          setProcessingText("Generating summary & starter questions...");
         }
 
         if (statusData.status === "ready") {
           isReady = true;
-          setUploadProgressPercent(100);
-          setUploadProgressText("Finalizing workspace...");
+          setProcessingPercent(100);
+          setProcessingText("Finalizing workspace...");
           break;
         }
         if (statusData.status === "failed") {
@@ -810,32 +968,60 @@ export default function PDFDiscussPage() {
         const newDoc = mapApiDocument(docData.document as ApiDocumentPayload, "Just now");
         setDocuments((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
         setSelectedDocId(newDoc.id);
-        setActivePage(1);
-        setCanvasViewMode("native");
-        if (viewMode === "chat-focus") {
-          setViewMode("split");
-        }
-        setChatMessages([]);
-        setUploadModalOpen(false);
         void refreshQuota();
+        addToast("success", `"${newDoc.name}" is ready for chat!`);
       }
     } catch (err: unknown) {
       const errMessage = err instanceof Error ? err.message : "";
-      const friendlyMessage =
-        errMessage && !errMessage.toLowerCase().includes("failed to fetch")
-          ? errMessage
-          : "Could not reach the document service right now. Please check your connection and try again.";
-      setUploadError(friendlyMessage);
+      if (errMessage === "__PASSWORD_PROMPT__") {
+        setUploadError(null);
+        return;
+      }
+      const isUpstreamRateLimit =
+        /RESOURCE_EXHAUSTED|generativelanguage\.googleapis\.com|embed_content|rate[- ]?limit|\b429\b/i.test(
+          errMessage
+        );
+      const friendlyMessage = isUpstreamRateLimit
+        ? "The AI embedding service is temporarily rate-limited (too many tokens per minute). Please wait about 60 seconds and try again, or upload a smaller PDF."
+        : errMessage && !errMessage.toLowerCase().includes("failed to fetch")
+        ? errMessage
+        : "Could not reach the document service right now. Please check your connection and try again.";
+
+      if (uploadedDocId) {
+        if (localPreviewUrl) {
+          URL.revokeObjectURL(localPreviewUrl);
+        }
+        setDocuments((prev) => {
+          const remaining = prev.filter((d) => d.id !== uploadedDocId);
+          setSelectedDocId(remaining.length > 0 ? remaining[0].id : null);
+          return remaining;
+        });
+        addToast("error", friendlyMessage);
+      } else {
+        setUploadError(friendlyMessage);
+      }
     } finally {
       setIsUploading(false);
       setUploadProgressPercent(0);
       setUploadProgressText("");
+      setIsProcessingDoc(false);
+      setProcessingPercent(0);
+      setProcessingText("");
     }
   };
 
   // Real Streaming Chat Handler
   const submitQuestion = async (questionText: string) => {
-    if (!questionText.trim() || isAiThinking || !currentDoc) return;
+    if (
+      !questionText.trim() ||
+      isAiThinking ||
+      !currentDoc ||
+      currentDoc.status === "indexing" ||
+      isProcessingDoc ||
+      isChatLocked
+    ) {
+      return;
+    }
 
     const userText = questionText.trim();
     setInputQuestion("");
@@ -967,6 +1153,7 @@ export default function PDFDiscussPage() {
       abortRef.current = null;
       cancelKeyRef.current = null;
       setIsAiThinking(false);
+      void refreshQuota();
     }
   };
 
@@ -1227,12 +1414,18 @@ export default function PDFDiscussPage() {
                           type="button"
                           onClick={() => {
                             setDocMenuOpen(false);
-                            setUploadModalOpen(true);
+                            openUploadOrUpgrade();
                           }}
-                          className="w-full py-2 px-3 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                          className={`w-full py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                            isUploadLocked
+                              ? "bg-amber-950/50 hover:bg-amber-950/70 text-amber-300 border border-amber-500/30"
+                              : "bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300"
+                          }`}
                         >
-                          <span className="material-symbols-outlined text-[16px]">upload_file</span>
-                          <span>Upload New PDF</span>
+                          <span className="material-symbols-outlined text-[16px]">
+                            {isUploadLocked ? "lock" : "upload_file"}
+                          </span>
+                          <span>{isUploadLocked ? "Upload Locked (Upgrade)" : "Upload New PDF"}</span>
                         </button>
                       </div>
                     </div>
@@ -1287,32 +1480,48 @@ export default function PDFDiscussPage() {
             {/* Right Action Icons & User Profile */}
             <div className="flex items-center gap-2.5">
               {quota && quota.enabled && (
-                <div
-                  className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-label-code ${
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHighlightedPlan(null);
+                    setBillingModalOpen(true);
+                  }}
+                  className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-label-code transition-colors cursor-pointer ${
                     quota.remaining.pdfs === 0 || quota.remaining.questions === 0
-                      ? "bg-red-950/40 border-red-700/50 text-red-300"
-                      : "bg-slate-900/90 border-slate-800 text-slate-300"
+                      ? "bg-red-950/40 border-red-700/50 text-red-300 hover:bg-red-950/60"
+                      : "bg-slate-900/90 border-slate-800 text-slate-300 hover:border-cyan-500/50"
                   }`}
-                  title={`Monthly ${quota.plan.toUpperCase()} quota — PDFs: ${quota.used.pdfs}/${quota.limits.pdfs} (max ${quota.limits.max_pages}p), Questions: ${quota.used.questions}/${quota.limits.questions}, OCR pages: ${quota.used.ocr_pages}/${quota.limits.ocr_pages}, Voice: ${quota.used.tts_plays}/${quota.limits.tts_plays}`}
+                  title={`Monthly ${quota.plan.toUpperCase()} quota — PDFs: ${quota.used.pdfs}/${quota.limits.pdfs} (max ${quota.limits.max_pages}p), Questions: ${quota.used.questions}/${quota.limits.questions}, OCR pages: ${quota.used.ocr_pages}/${quota.limits.ocr_pages}, Voice: ${quota.used.tts_plays}/${quota.limits.tts_plays}. Click to manage plan.`}
                 >
                   <span className="uppercase text-cyan-400 font-semibold">{quota.plan}</span>
-                  <span className="text-slate-600">·</span>
-                  <span>{quota.used.pdfs}/{quota.limits.pdfs} PDFs</span>
-                  <span className="text-slate-600">·</span>
-                  <span>{quota.used.questions}/{quota.limits.questions} Qs</span>
-                </div>
+                  <span className="text-slate-600 hidden xl:inline">·</span>
+                  <span className="hidden xl:inline">{quota.used.pdfs}/{quota.limits.pdfs} PDFs</span>
+                  <span className="text-slate-600 hidden xl:inline">·</span>
+                  <span className="hidden xl:inline">{quota.used.questions}/{quota.limits.questions} Qs</span>
+                  {quota.plan === "free" && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-semibold">
+                      Upgrade
+                    </span>
+                  )}
+                </button>
               )}
 
               {/* Upload PDF Button */}
               <button
-                onClick={() => {
-                  setUploadError(null);
-                  setUploadModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 text-white font-medium text-xs shadow-md transition-all cursor-pointer"
+                onClick={openUploadOrUpgrade}
+                title={isUploadLocked ? "Free-tier upload limit reached — Upgrade to upload more PDFs" : "Upload PDF"}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-medium text-xs shadow-md transition-all cursor-pointer ${
+                  isUploadLocked
+                    ? "bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-500/40"
+                    : "bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 text-white"
+                }`}
               >
-                <span className="material-symbols-outlined text-[16px]">upload_file</span>
-                <span className="hidden sm:inline">Upload PDF</span>
+                <span className="material-symbols-outlined text-[16px]">
+                  {isUploadLocked ? "lock" : "upload_file"}
+                </span>
+                <span className="hidden sm:inline">
+                  {isUploadLocked ? "Upload Locked" : "Upload PDF"}
+                </span>
               </button>
 
               {/* Share Button */}
@@ -1358,190 +1567,6 @@ export default function PDFDiscussPage() {
 
           {/* MAIN WORKSPACE BODY */}
           <div className="flex-1 flex overflow-hidden relative">
-            {/* 1. LEFT SIDEBAR */}
-            {viewMode !== "chat-focus" && (
-              <aside
-                className={`bg-[#0c101a] border-r border-slate-800 flex flex-col transition-all duration-300 z-20 ${
-                  sidebarOpen ? "w-64" : "w-12"
-                }`}
-              >
-                {/* Sidebar Header & Toggle */}
-                <div className="h-12 border-b border-slate-800 px-3 flex items-center justify-between">
-                  {sidebarOpen ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setSidebarTab("thumbnails")}
-                        className={`text-xs font-medium px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                          sidebarTab === "thumbnails"
-                            ? "bg-slate-800 text-white font-semibold"
-                            : "text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        Pages
-                      </button>
-                      <button
-                        onClick={() => setSidebarTab("outline")}
-                        className={`text-xs font-medium px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                          sidebarTab === "outline"
-                            ? "bg-slate-800 text-white font-semibold"
-                            : "text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        Outline
-                      </button>
-                      <button
-                        onClick={() => setSidebarTab("metadata")}
-                        className={`text-xs font-medium px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                          sidebarTab === "metadata"
-                            ? "bg-slate-800 text-white font-semibold"
-                            : "text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        Stats
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <button
-                    onClick={() => setSidebarOpen(!sidebarOpen)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors mx-auto cursor-pointer"
-                    title={sidebarOpen ? "Collapse Sidebar" : "Expand Sidebar"}
-                  >
-                    <span className="material-symbols-outlined text-[18px]">
-                      {sidebarOpen ? "keyboard_double_arrow_left" : "keyboard_double_arrow_right"}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Sidebar Content */}
-                {sidebarOpen && (
-                  <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                    {!currentDoc ? (
-                      <div className="p-4 text-center text-xs text-slate-500">
-                        Upload a PDF to view page thumbnails and outline.
-                      </div>
-                    ) : (
-                      <>
-                        {/* THUMBNAILS TAB */}
-                        {sidebarTab === "thumbnails" && (
-                          <div className="grid grid-cols-2 gap-2.5">
-                            {Array.from({ length: currentDoc.totalPages }, (_, i) => {
-                              const pageNum = i + 1;
-                              const isCurrent = pageNum === activePage;
-                              const hasCitation = currentDoc.pages[pageNum]?.highlightTag;
-
-                              return (
-                                <button
-                                  key={pageNum}
-                                  onClick={() => {
-                                    setActivePage(pageNum);
-                                  }}
-                                  className={`p-2 rounded-xl flex flex-col items-center justify-between h-28 border text-left transition-all cursor-pointer relative overflow-hidden group ${
-                                    isCurrent
-                                      ? "bg-indigo-950/40 border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.2)]"
-                                      : "bg-slate-900/60 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40"
-                                  }`}
-                                >
-                                  {/* Simulated Line View */}
-                                  <div className="w-full space-y-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                                    <div className="h-1 bg-slate-600 rounded-full w-3/4"></div>
-                                    <div className="h-1 bg-slate-700 rounded-full w-full"></div>
-                                    <div className="h-1 bg-slate-700 rounded-full w-5/6"></div>
-                                    {hasCitation && (
-                                      <div className="h-1 bg-amber-400/80 rounded-full w-full"></div>
-                                    )}
-                                    <div className="h-1 bg-slate-700 rounded-full w-4/6"></div>
-                                  </div>
-
-                                  <div className="w-full flex items-center justify-between text-[10px] font-label-code text-slate-400 mt-2">
-                                    <span>P. {pageNum}</span>
-                                    {hasCitation && (
-                                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                                    )}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* OUTLINE TAB (Generated Dynamically from Extracted Headings) */}
-                        {sidebarTab === "outline" && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-label-code px-2 py-1">
-                              Document Sections
-                            </div>
-                            {Object.entries(currentDoc.pages).map(([pStr, pageData]) => {
-                              const pNum = Number(pStr);
-                              return (
-                                <button
-                                  key={pNum}
-                                  onClick={() => {
-                                    setActivePage(pNum);
-                                  }}
-                                  className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                                    activePage === pNum
-                                      ? "bg-indigo-600/20 text-indigo-300 font-medium"
-                                      : "text-slate-300 hover:bg-slate-800/80"
-                                  }`}
-                                >
-                                  <span className="truncate pr-2">{pageData.title || `Page ${pNum}`}</span>
-                                  <span className="text-[10px] font-label-code text-slate-500 flex-shrink-0">
-                                    p.{pNum}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* METADATA TAB (Real File Details) */}
-                        {sidebarTab === "metadata" && (
-                          <div className="space-y-3 p-1">
-                            <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-xl space-y-2">
-                              <div className="text-xs font-semibold text-slate-200">
-                                Document Metadata
-                              </div>
-                              <div className="flex justify-between text-xs text-slate-400">
-                                <span>Filename</span>
-                                <span className="font-label-code text-slate-200 truncate max-w-[120px]">
-                                  {currentDoc.name}
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-xs text-slate-400">
-                                <span>Total Pages</span>
-                                <span className="font-label-code text-slate-200">
-                                  {currentDoc.totalPages}
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-xs text-slate-400">
-                                <span>File Size</span>
-                                <span className="font-label-code text-slate-200">
-                                  {currentDoc.fileSize}
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-xs text-slate-400">
-                                <span>Indexed Sections</span>
-                                <span className="font-label-code text-cyan-400">
-                                  {currentDoc.ragChunks}
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-xs text-slate-400">
-                                <span>Status</span>
-                                <span className="font-label-code text-purple-300">
-                                  Search Ready
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </aside>
-            )}
-
             {/* 2. CENTER PANEL: PDF VIEWER */}
             {viewMode !== "chat-focus" && (
               <main className="flex-1 min-w-0 flex flex-col bg-[#080b12] border-r border-slate-800 relative overflow-hidden">
@@ -1598,6 +1623,7 @@ export default function PDFDiscussPage() {
                             search
                           </span>
                           <input
+                            ref={searchInputRef}
                             id="doc-search-input"
                             name="doc-search-input"
                             aria-label="Search across document"
@@ -1906,11 +1932,19 @@ export default function PDFDiscussPage() {
                         Upload any PDF to read its pages, explore key details, and ask questions in real time.
                       </p>
                       <button
-                        onClick={() => setUploadModalOpen(true)}
-                        className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 text-white font-medium text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                        onClick={openUploadOrUpgrade}
+                        className={`w-full py-3 px-6 rounded-xl font-medium text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                          isUploadLocked
+                            ? "bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-500/40"
+                            : "bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-600 hover:from-indigo-600 hover:to-purple-700 text-white"
+                        }`}
                       >
-                        <span className="material-symbols-outlined text-[18px]">cloud_upload</span>
-                        <span>Upload Your PDF</span>
+                        <span className="material-symbols-outlined text-[18px]">
+                          {isUploadLocked ? "lock" : "cloud_upload"}
+                        </span>
+                        <span>
+                          {isUploadLocked ? "Upload Locked — Upgrade Plan" : "Upload Your PDF"}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1933,6 +1967,14 @@ export default function PDFDiscussPage() {
                 onChangeCompareDocIds={setCompareDocIds}
                 backendOnline={backendOnline}
                 isAiThinking={isAiThinking}
+                isProcessingDoc={isProcessingDoc || currentDoc?.status === "indexing"}
+                processingPercent={processingPercent}
+                processingText={processingText}
+                isChatLocked={isChatLocked}
+                onOpenUpgrade={() => {
+                  setHighlightedPlan("plus");
+                  setBillingModalOpen(true);
+                }}
                 chatMessages={chatMessages}
                 inputQuestion={inputQuestion}
                 onInputChange={setInputQuestion}
@@ -1973,312 +2015,80 @@ export default function PDFDiscussPage() {
             )}
           </div>
 
-          {/* 3. UPLOAD PDF MODAL */}
-          {uploadModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-              <div className="max-w-lg w-full bg-[#0e121d] border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-6">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
-                      <span className="material-symbols-outlined text-[20px]">upload_file</span>
-                    </div>
-                    <div>
-                      <h3 className="font-headline-sm text-base font-bold text-slate-100">
-                        Upload PDF Document
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        Prepare your document for instant Q&amp;A and page references
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setUploadModalOpen(false)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[20px]">close</span>
-                  </button>
-                </div>
+          <UploadModal
+            open={uploadModalOpen}
+            isUploading={isUploading}
+            uploadError={uploadError}
+            uploadProgressPercent={uploadProgressPercent}
+            uploadProgressText={uploadProgressText}
+            fileInputRef={fileInputRef}
+            pendingProtectedFile={pendingProtectedFile}
+            pdfPassword={pdfPassword}
+            onPdfPasswordChange={setPdfPassword}
+            onSubmitProtectedFile={() => {
+              if (pendingProtectedFile && pdfPassword.trim()) {
+                void handleRealUpload(pendingProtectedFile, pdfPassword.trim());
+              }
+            }}
+            onClearProtectedFile={() => {
+              setPendingProtectedFile(null);
+              setPdfPassword("");
+              setUploadError(null);
+            }}
+            onClose={() => {
+              setUploadModalOpen(false);
+              setPendingProtectedFile(null);
+              setPdfPassword("");
+              setUploadError(null);
+            }}
+            onFileSelected={(file) => void handleRealUpload(file)}
+            onOpenUpgrade={() => {
+              setUploadModalOpen(false);
+              setHighlightedPlan("plus");
+              setBillingModalOpen(true);
+            }}
+          />
 
-                {/* Hidden File Input */}
-                <input
-                  id="pdf-upload-input"
-                  name="pdf-upload-input"
-                  type="file"
-                  ref={fileInputRef}
-                  accept=".pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file) handleRealUpload(file);
-                  }}
-                />
+          <ShareModal
+            open={shareModalOpen}
+            doc={currentDoc}
+            copiedLink={copiedLink}
+            onCopyLink={(url) => {
+              if (typeof window !== "undefined") {
+                navigator.clipboard.writeText(url);
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2000);
+              }
+            }}
+            onClose={() => setShareModalOpen(false)}
+          />
 
-                {uploadError && (
-                  <div className="mb-4 p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-red-400 text-[16px]">error</span>
-                    <span>{uploadError}</span>
-                  </div>
-                )}
+          <ExportModal
+            open={exportModalOpen}
+            doc={currentDoc}
+            onExportMarkdown={handleExportMarkdown}
+            onExportJSON={handleExportJSON}
+            onClose={() => setExportModalOpen(false)}
+          />
 
-                {/* Drag & Drop Box */}
-                <div
-                  onClick={() => {
-                    if (!isUploading) fileInputRef.current?.click();
-                  }}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (isUploading) return;
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) handleRealUpload(file);
-                  }}
-                  className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all mb-6 group ${
-                    isUploading
-                      ? "border-cyan-500/70 bg-cyan-950/20 cursor-wait"
-                      : "border-slate-700 hover:border-indigo-500 bg-slate-900/40 hover:bg-slate-900/80 cursor-pointer"
-                  }`}
-                >
-                  {isUploading ? (
-                    <div className="flex flex-col items-center justify-center space-y-4 w-full max-w-sm mx-auto">
-                      <div className="flex items-center justify-between w-full text-xs font-label-code">
-                        <span className="text-cyan-300 font-semibold flex items-center gap-2">
-                          <span className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-                          Processing PDF
-                        </span>
-                        <span className="text-white font-bold text-sm tabular-nums">
-                          {uploadProgressPercent}%
-                        </span>
-                      </div>
+          <DeleteConfirmModal
+            doc={deleteConfirmDoc}
+            deletingDocId={deletingDocId}
+            onCancel={() => setDeleteConfirmDoc(null)}
+            onConfirm={handleConfirmDeleteDocument}
+          />
 
-                      <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/80">
-                        <div
-                          className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-400 transition-all duration-300 ease-out rounded-full"
-                          style={{ width: `${uploadProgressPercent}%` }}
-                        />
-                      </div>
+          <BillingModal
+            open={billingModalOpen}
+            onClose={() => setBillingModalOpen(false)}
+            quota={quota}
+            backendUrl={BACKEND_URL}
+            apiFetch={apiFetch}
+            onQuotaUpdated={(updated) => setQuota(updated)}
+            highlightedPlan={highlightedPlan}
+          />
 
-                      <p className="text-xs text-slate-400 font-label-code">
-                        {uploadProgressText || "Reading pages and preparing smart search..."}
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="w-14 h-14 rounded-2xl bg-indigo-950/60 border border-indigo-700/50 mx-auto flex items-center justify-center text-indigo-400 group-hover:scale-110 transition-transform mb-3">
-                        <span className="material-symbols-outlined text-3xl">cloud_upload</span>
-                      </div>
-                      <div className="text-sm font-semibold text-slate-200 mb-1">
-                        Drag and drop your PDF here, or{" "}
-                        <span className="text-indigo-400 underline underline-offset-2">browse files</span>
-                      </div>
-                      <p className="text-xs text-slate-500 font-label-code">
-                        Supports standard PDF files up to 100 MB
-                      </p>
-                    </>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
-                  <button
-                    onClick={() => setUploadModalOpen(false)}
-                    disabled={isUploading}
-                    className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploading}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-medium text-xs shadow-md transition-all cursor-pointer"
-                  >
-                    {isUploading ? `Uploading (${uploadProgressPercent}%)` : "Select File"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 4. SHARE MODAL */}
-          {shareModalOpen && currentDoc && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-              <div className="max-w-md w-full bg-[#0e121d] border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
-                  <h3 className="font-headline-sm text-base font-bold text-slate-100 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-indigo-400 text-[18px]">
-                      share
-                    </span>
-                    <span>Share Document Session</span>
-                  </h3>
-                  <button
-                    onClick={() => setShareModalOpen(false)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">close</span>
-                  </button>
-                </div>
-
-                <p className="text-xs text-slate-400 mb-4">
-                  Share access to <span className="text-slate-200 font-medium">{currentDoc.name}</span>.
-                </p>
-
-                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl p-2 mb-6">
-                  <input
-                    type="text"
-                    readOnly
-                    value={
-                      typeof window !== "undefined"
-                        ? `${window.location.origin}/pdf-discuss?doc=${currentDoc.id}`
-                        : `/pdf-discuss?doc=${currentDoc.id}`
-                    }
-                    className="bg-transparent text-xs text-slate-300 w-full focus:outline-none font-label-code"
-                  />
-                  <button
-                    onClick={() => {
-                      if (typeof window !== "undefined") {
-                        navigator.clipboard.writeText(
-                          `${window.location.origin}/pdf-discuss?doc=${currentDoc.id}`
-                        );
-                        setCopiedLink(true);
-                        setTimeout(() => setCopiedLink(false), 2000);
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    {copiedLink ? "Copied!" : "Copy Link"}
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => setShareModalOpen(false)}
-                  className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 5. EXPORT MODAL */}
-          {exportModalOpen && currentDoc && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-              <div className="max-w-md w-full bg-[#0e121d] border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
-                  <h3 className="font-headline-sm text-base font-bold text-slate-100 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-cyan-400 text-[18px]">
-                      download
-                    </span>
-                    <span>Export Briefing &amp; Citations</span>
-                  </h3>
-                  <button
-                    onClick={() => setExportModalOpen(false)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">close</span>
-                  </button>
-                </div>
-
-                <p className="text-xs text-slate-400 mb-5">
-                  Select export format for the current conversation and citations for{" "}
-                  <span className="text-slate-200 font-medium">{currentDoc.name}</span>:
-                </p>
-
-                <div className="space-y-2.5 mb-6">
-                  <button
-                    onClick={handleExportMarkdown}
-                    className="w-full p-3 rounded-xl bg-slate-900/80 hover:bg-indigo-950/40 border border-slate-800 hover:border-indigo-500/50 flex items-center justify-between text-xs transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-indigo-400 text-[18px]">
-                        code
-                      </span>
-                      <span className="font-medium text-slate-200">
-                        Executive Markdown Summary (.md)
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-label-code text-cyan-400 bg-slate-800 px-2 py-0.5 rounded">
-                      Download
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={handleExportJSON}
-                    className="w-full p-3 rounded-xl bg-slate-900/80 hover:bg-indigo-950/40 border border-slate-800 hover:border-indigo-500/50 flex items-center justify-between text-xs transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-indigo-400 text-[18px]">
-                        data_object
-                      </span>
-                      <span className="font-medium text-slate-200">
-                        Full Chat &amp; Citations (.json)
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-label-code text-cyan-400 bg-slate-800 px-2 py-0.5 rounded">
-                      Download
-                    </span>
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => setExportModalOpen(false)}
-                  className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 6. DELETE CONFIRMATION MODAL */}
-          {deleteConfirmDoc && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-              <div className="max-w-md w-full bg-[#0e121d] border border-slate-800 rounded-3xl p-6 shadow-2xl relative">
-                <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
-                  <h3 className="font-headline-sm text-base font-bold text-slate-100 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-red-400 text-[20px]">
-                      delete_forever
-                    </span>
-                    <span>Delete Uploaded PDF</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteConfirmDoc(null)}
-                    disabled={Boolean(deletingDocId)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">close</span>
-                  </button>
-                </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed mb-6">
-                  Are you sure you want to permanently delete{" "}
-                  <span className="text-white font-semibold">{deleteConfirmDoc.name}</span>? This
-                  will remove the file and its saved search data. This action cannot be undone.
-                </p>
-
-                <div className="flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setDeleteConfirmDoc(null)}
-                    disabled={Boolean(deletingDocId)}
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmDeleteDocument}
-                    disabled={Boolean(deletingDocId)}
-                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">
-                      {deletingDocId ? "hourglass_top" : "delete"}
-                    </span>
-                    <span>{deletingDocId ? "Deleting..." : "Delete PDF"}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         </div>
       </Show>
     </>

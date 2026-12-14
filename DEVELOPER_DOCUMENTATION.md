@@ -23,9 +23,9 @@
 
 ```mermaid
 flowchart TD
-    User["User Browser"] -->|HTTPS| CF["Cloudflare Workers (Next.js 16 + OpenNext)"]
+    User["User Browser"] -->|HTTPS| Vercel["Vercel (Next.js 16 App Router)"]
     User -->|Auth & Session JWT| Clerk["Clerk Auth (JWKS)"]
-    CF -->|"REST + SSE (Bearer JWT)"| Render["Render Docker Service (FastAPI + Uvicorn :7860)"]
+    Vercel -->|"REST + SSE (Bearer JWT)"| Render["Render Docker Service (FastAPI + Uvicorn :7860)"]
     Render -->|Verify JWT via JWKS| Clerk
     Render -->|SQL (psycopg)| SupaDB["Supabase Postgres (Session Pooler)"]
     Render -->|Private Object Storage| SupaStore["Supabase Storage (pdfs bucket)"]
@@ -43,8 +43,6 @@ flowchart TD
 | **UI Library** | React / React DOM | `19.3.0` | TypeScript `^5`, Tailwind CSS `^4` |
 | **3D / Icons** | `three`, `lucide-react` | `^0.186.1` / `^1.58.0` | Interactive hero canvas & UI icons |
 | **Frontend Auth** | `@clerk/nextjs` | `^7.9.17` | Middleware route protection (`/pdf-discuss`) |
-| **Edge Adapter** | `@opennextjs/cloudflare` | `^1.20.20` | Builds Next.js for Cloudflare Workers |
-| **Edge CLI** | `wrangler` | `^4.171.1` | Configured via `frontend/wrangler.jsonc` |
 | **Backend Language** | Python | `3.11-slim` (Docker) | `python:3.11-slim` in `backend/Dockerfile` |
 | **Backend Framework** | FastAPI + Uvicorn | `>=0.115.0` / `>=0.30.0` | Served on port `7860` in Docker |
 | **PDF Parsing** | PyMuPDF (`pymupdf`) | `>=1.24.0` | Page-by-page text extraction |
@@ -54,7 +52,7 @@ flowchart TD
 | **Database (Prod / Local)** | Supabase Postgres / SQLite | `psycopg[binary] >=3.2.0` | Auto-switches via `DATABASE_URL` |
 | **Object Storage** | Supabase Storage / Local Disk | REST v1 (`pdfs` private bucket) | Falls back to `UPLOAD_DIR` locally |
 | **Vector Store** | Qdrant Cloud / ChromaDB | `qdrant-client >=1.12.0` / `chromadb >=0.5.0` | Auto-switches via `QDRANT_URL` |
-| **Frontend Hosting** | Cloudflare Workers | Workers Builds | `pdf-rag-front-end` |
+| **Frontend Hosting** | Vercel | Hobby / Git Integration | `pdf-explain-rag` (Next.js preset) |
 | **Backend Hosting** | Render | Free Docker Web Service | `pdf-explain-rag-backend` |
 
 ---
@@ -82,9 +80,7 @@ PDF-RAG-Front-end/
     │   └── page.tsx                  # Public landing page
     ├── middleware.ts                 # Clerk auth middleware protecting /pdf-discuss
     ├── next.config.ts                # Next.js config (Turbopack CSS rule)
-    ├── open-next.config.ts           # @opennextjs/cloudflare config
-    ├── wrangler.jsonc                # Cloudflare Workers entry (.open-next/worker.js)
-    ├── package.json                  # Scripts: dev, build, build:cf, deploy:cf
+    ├── package.json                  # Scripts: dev, build, start, lint
     └── .env / .env.local             # Frontend-only env vars (Clerk keys, backend URL)
 ```
 
@@ -284,7 +280,7 @@ pytest -v
 | `CLERK_AUDIENCE` | Optional JWT `aud` claim check | `https://api.example.com` | Optional | Clerk JWT template |
 | `CLERK_SECRET_KEY` | HS256 test-token fallback only | `sk_test_...` | Optional (tests only) | Clerk Dashboard |
 | `LOCAL_USER_ID` | Fallback user ID when auth disabled | `local` | Optional (`local`) | App default |
-| `ALLOWED_ORIGINS` | Comma-separated CORS origins | `https://app.workers.dev,http://localhost:3000` | Required in prod | Your frontend URL(s) |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins | `https://<app>.vercel.app,http://localhost:3000` | Required in prod | Your frontend URL(s) |
 | `ALLOW_CREDENTIALS` | Allow cookies/auth headers in CORS | `true` | Optional (`true`) | App config |
 | `PORT` | HTTP port for Docker/Render | `7860` | Optional (`7860` in Docker) | Hosting platform |
 | `DATABASE_URL` | Postgres Session Pooler URI | `postgresql://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres` | Required in prod (SQLite fallback locally) | Supabase → Connect → Session Pooler |
@@ -306,7 +302,7 @@ pytest -v
 | `FREE_OCR_PAGES_PER_MONTH` | Free monthly OCR pages limit | `10` | Optional | App config |
 | `FREE_TTS_PLAYS_PER_MONTH` | Free monthly TTS plays limit | `3` | Optional | App config |
 
-### Frontend Environment Variables (`frontend/.env.local` / Cloudflare Workers)
+### Frontend Environment Variables (`frontend/.env.local` / Vercel)
 
 | Variable | Purpose | Example | Required | Where to Get It |
 | --- | --- | --- | --- | --- |
@@ -320,18 +316,18 @@ pytest -v
 
 ### Environments
 - **Development:** Local machine (`localhost:3000` + `127.0.0.1:8000`), SQLite/ChromaDB or cloud dev credentials.
-- **Staging:** *ASSUMPTION:* No separate staging environment is currently provisioned; preview branches on Cloudflare Workers / Render can be added if needed.
+- **Staging:** *ASSUMPTION:* No separate staging environment is currently provisioned; Vercel Preview Deployments and Render preview branches can be used if needed.
 - **Production:**
   - **Backend:** Render Free Docker Web Service (`https://pdf-explain-rag-backend.onrender.com`)
-  - **Frontend:** Cloudflare Workers (`https://pdf-rag-front-end.believeinyourselfkabir.workers.dev`)
+  - **Frontend:** Vercel (`https://<your-vercel-app>.vercel.app`)
   - **Database & Storage:** Supabase (`lzsvuowmsbwvhqjplbha`, `ap-south-1`, private bucket `pdfs`)
   - **Vector DB:** Qdrant Cloud (`ap-northeast-2`)
 
 ### Infrastructure Setup (Production)
 1. **Supabase:** Create a project, create a **private** bucket named `pdfs`, enable RLS on all `public` tables, and copy `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and the **Session Pooler** `DATABASE_URL` (IPv4-compatible for Render).
 2. **Qdrant Cloud:** Create a Free Tier cluster and generate an API key (`QDRANT_URL`, `QDRANT_API_KEY`).
-3. **Render (Backend):** Connect GitHub `kabir0407/PDF-RAG-Backend` (branch `user-auth`, Root Directory `backend`, Runtime `Docker`, Instance `Free`), and set all backend env vars including `PORT=7860` and `ALLOWED_ORIGINS` containing the Cloudflare Workers URL.
-4. **Cloudflare Workers (Frontend):** Connect GitHub `kabir0407/PDF-RAG-Front-end` (branch `user-auth`, Root Directory `frontend`), set Build command `npm run build:cf` and Deploy command `npx wrangler deploy`, add `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY` (as Secret) in both **Builds** and **Runtime** variables, and enable the `.workers.dev` route.
+3. **Render (Backend):** Connect GitHub `kabir0407/PDF-RAG-Backend` (branch `user-auth`, Root Directory `backend`, Runtime `Docker`, Instance `Free`), and set all backend env vars including `PORT=7860` and `ALLOWED_ORIGINS` containing the Vercel production URL.
+4. **Vercel (Frontend):** Connect GitHub `kabir0407/PDF-RAG-Front-end` (branch `user-auth`, Root Directory `frontend`, Framework Preset `Next.js`), keep the default Build command (`npm run build`), and add `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY` in Vercel **Project Settings → Environment Variables**.
 
 ### Build & Deployment Steps
 
@@ -349,25 +345,25 @@ pytest -v
    ```
    Render automatically builds `backend/Dockerfile` and deploys to `https://pdf-explain-rag-backend.onrender.com`.
 
-#### Frontend (Cloudflare Workers)
-1. **Manual CLI Deploy:**
+#### Frontend (Vercel)
+1. **Manual Local Build / CLI Deploy:**
    ```bash
    cd PDF-RAG-Front-end/frontend
-   npm run build:cf
-   npm run deploy:cf
+   npm run build
+   npx vercel --prod
    ```
-   *Expected result:* OpenNext builds `.open-next/worker.js` and Wrangler uploads the Worker and static assets.
-2. **Automated Deploy:** Push to `user-auth` (or POST to the Cloudflare Workers Deploy Hook URL) to trigger Cloudflare Workers Builds.
+   *Expected result:* Next.js builds `.next` and Vercel deploys the production app to `https://<your-vercel-app>.vercel.app`.
+2. **Automated Deploy:** Push to `user-auth` to trigger Vercel's automatic Git deployment.
 
 ### Post-Deploy Verification Checklist
 1. `GET https://pdf-explain-rag-backend.onrender.com/health` returns `200` with `"status":"online"`.
-2. `GET https://pdf-rag-front-end.believeinyourselfkabir.workers.dev` returns `200` (not `1101` / `500`).
+2. `GET https://<your-vercel-app>.vercel.app` returns `200`.
 3. Sign in with Clerk on `/pdf-discuss`, upload a small PDF, confirm status reaches `ready`, and verify streaming Q&A returns cited answers.
 4. Verify CORS: browser DevTools Network tab shows no `Access-Control-Allow-Origin` errors on `/api/*` calls.
 
 ### Rollback Procedure
 - **Render:** Open Render Dashboard → `pdf-explain-rag-backend` → **Deploys** → click **Rollback to this deploy** on the last known-good commit.
-- **Cloudflare Workers:** Open Cloudflare Dashboard → `pdf-rag-front-end` → **Deployments** → **Rollback** to a previous script version, or run `wrangler rollback`.
+- **Vercel:** Open Vercel Dashboard → Project → **Deployments** → select the last known-good deployment → **Promote to Production** (or **Instant Rollback**).
 - **Git:** `git revert <bad-commit> && git push origin user-auth`.
 
 ### Zero-Downtime & Schema Migration Considerations
@@ -383,7 +379,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 | Stage | Trigger | Platform | What Runs | How to Debug Failures |
 | --- | --- | --- | --- | --- |
 | **Backend Build & Deploy** | Push to `user-auth` or env var change | Render | Builds `backend/Dockerfile` (`pip install -r requirements.txt`) and starts Uvicorn on `7860` | Render Dashboard → `pdf-explain-rag-backend` → **Logs** / **Events** |
-| **Frontend Build & Deploy** | Push to `user-auth` or Deploy Hook POST | Cloudflare Workers Builds | Runs `npm run build:cf` (`@opennextjs/cloudflare build`) then `npx wrangler deploy` | Cloudflare Dashboard → `pdf-rag-front-end` → **Deployments** (build logs) & **Observability → Real-time Logs** (runtime exceptions) |
+| **Frontend Build & Deploy** | Push to `user-auth` or PR preview | Vercel Git Integration | Runs `npm run build` (`next build`) and deploys Next.js App Router + middleware | Vercel Dashboard → Project → **Deployments** (build logs) & **Logs** (runtime/middleware logs) |
 
 ---
 
@@ -395,7 +391,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
   - `GET /health/ready` — readiness check
 - **Logs:**
   - **Backend:** Render Dashboard → **Logs** (stdout/stderr from Uvicorn/FastAPI).
-  - **Frontend:** Cloudflare Dashboard → **Observability → Real-time Logs** (Worker invocations, console warnings, and uncaught `1101` exceptions).
+  - **Frontend:** Vercel Dashboard → **Logs** (Serverless/Edge function invocations, middleware errors, and build logs).
 - **Database Backups (Supabase):**
   - *ASSUMPTION:* On Supabase Free tier, automated daily backups are not included; use `pg_dump "$DATABASE_URL" > backup.sql` periodically before risky migrations, and restore with `psql "$DATABASE_URL" < backup.sql`.
 - **Vector Backups (Qdrant Cloud):**
@@ -409,7 +405,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 1. Create a feature branch from `user-auth`: `git checkout -b feat/<name>`.
 2. Implement backend changes in `backend/app/main.py` / `services/` and add pytest coverage in `backend/tests/`.
 3. Run `pytest -v` in `backend/`.
-4. Implement frontend changes in `frontend/app/` and run `npm run build` (and `npm run build:cf` if touching Next.js config/SSR).
+4. Implement frontend changes in `frontend/app/` and run `npm run build` and `npm run lint`.
 5. Merge to `user-auth` and push to deploy.
 
 ### 2. Add a Database Migration
@@ -419,7 +415,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 
 ### 3. Rotate Secrets
 1. **Supabase Service Key / DB Password:** Rotate in Supabase Dashboard → **API Keys** / **Database Settings**, then update `SUPABASE_SERVICE_KEY` / `DATABASE_URL` in Render Environment Variables.
-2. **Qdrant / Gemini / Clerk Keys:** Generate a new key in the respective dashboard, update Render (and Cloudflare Workers for Clerk keys), verify health, then revoke the old key.
+2. **Qdrant / Gemini / Clerk Keys:** Generate a new key in the respective dashboard, update Render (and Vercel Environment Variables for Clerk keys), verify health, then revoke the old key.
 
 ### 4. Scale the App
 1. **Backend:** Upgrade Render instance from `Free` (eliminates 15-minute idle spin-down and increases RAM/CPU for large PDFs).
@@ -427,7 +423,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 
 ### 5. Update Dependencies
 1. **Backend:** Update `backend/requirements.txt`, run `pip install -r requirements.txt` and `pytest -v` locally, then push.
-2. **Frontend:** Run `npm update` or bump versions in `frontend/package.json`, verify `npm run build:cf`, then push.
+2. **Frontend:** Run `npm update` or bump versions in `frontend/package.json`, verify `npm run build`, then push.
 
 ---
 
@@ -436,11 +432,10 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 | Error / Symptom | Likely Cause | Fix |
 | --- | --- | --- |
 | `ModuleNotFoundError: No module named 'jwt'` on Render | `PyJWT[crypto]` missing from `backend/requirements.txt` | Ensure `PyJWT[crypto]>=2.8.0` is in `requirements.txt` and redeploy |
-| Cloudflare Worker returns `500` (`error code: 1101`) & logs `Cache Components ... setTimeout()` | `cacheComponents: true` / `partialPrefetching: true` enabled in `next.config.ts` | Remove `cacheComponents` and `partialPrefetching` from `frontend/next.config.ts` and redeploy |
 | Supabase Storage returns `404` on upload/download | `SUPABASE_URL` includes `/rest/v1/` | Set `SUPABASE_URL` to the base URL (`https://<ref>.supabase.co`) without `/rest/v1/` |
 | Supabase Storage returns `401` / `403` | Publishable key (`sb_publishable_...`) used instead of secret key | Set `SUPABASE_SERVICE_KEY` to the `sb_secret_...` or `service_role` key |
 | Render fails to connect to Supabase Postgres | Direct DB URL used (IPv6-only on Supabase Free tier) | Use the **Session pooler** URI (`aws-0-<region>.pooler.supabase.com:5432`) |
-| Frontend API calls fail with CORS error | Cloudflare URL missing from `ALLOWED_ORIGINS` | Add the exact `https://...workers.dev` origin to `ALLOWED_ORIGINS` on Render |
+| Frontend API calls fail with CORS error | Vercel URL missing from `ALLOWED_ORIGINS` | Add the exact `https://<app>.vercel.app` origin to `ALLOWED_ORIGINS` on Render |
 | Backend returns `401 Unauthorized` | `CLERK_ISSUER` / `CLERK_JWKS_URL` mismatch or missing Bearer token | Verify `CLERK_ISSUER` matches the Clerk instance used by `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` |
 
 ---
@@ -451,7 +446,7 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 - **Row Level Security (RLS):** All 8 `public.*` tables in Supabase have `ENABLE ROW LEVEL SECURITY` with no `anon`/`authenticated` policies, preventing direct Data API exposure while the backend connects as `postgres` via `DATABASE_URL`.
 - **Private Storage:** The `pdfs` bucket is `public = false`; all access is mediated by the backend using `SUPABASE_SERVICE_KEY`.
 - **CORS:** Never use `ALLOWED_ORIGINS=*` together with `ALLOW_CREDENTIALS=true` (enforced in `backend/app/config.py`).
-- **Branching Strategy:** Active integration/deployment branch for both repos is `user-auth`. *ASSUMPTION:* Feature branches should target `user-auth` via Pull Request once local `pytest` and `npm run build:cf` pass.
+- **Branching Strategy:** Active integration/deployment branch for both repos is `user-auth`. *ASSUMPTION:* Feature branches should target `user-auth` via Pull Request once local `pytest` and `npm run build` pass.
 
 ---
 
@@ -462,12 +457,11 @@ Neither repository currently contains `.github/workflows/*.yml`. Deployment is h
 | **RAG** | Retrieval-Augmented Generation — retrieving relevant PDF chunks from a vector store to ground Gemini answers. |
 | **scope_key** | Normalized, comma-sorted list of document IDs used to scope single-doc or multi-doc chat conversations. |
 | **JWKS** | JSON Web Key Set — Clerk's public key endpoint used by the backend to verify session JWT signatures. |
-| **OpenNext** | `@opennextjs/cloudflare` adapter that compiles Next.js App Router apps to run on Cloudflare Workers. |
 
 - **Repository Owner:** `kabir0407` (*ASSUMPTION:* contact/team escalation channel to be added by the repo owner).
 
 ### Open Questions
-1. **Staging Environment:** Should a dedicated staging branch/environment (separate Supabase project, Qdrant collection, Render service, and Cloudflare Worker) be set up before opening production to users?
+1. **Staging Environment:** Should a dedicated staging branch/environment (separate Supabase project, Qdrant collection, Render service, and Vercel preview/staging environment) be set up before opening production to users?
 2. **Clerk Production Instance:** Currently using `pk_test_...` / `sk_test_...` (`humane-coral-8229.clerk.accounts.dev`). When will Clerk be switched to a production custom domain (`pk_live_` / `sk_live_`)?
 3. **Billing / Razorpay Integration:** `user_plans` includes `razorpay_sub_id` — is a Razorpay webhook endpoint planned for automatic `plus`/`pro` plan upgrades?
 4. **Alerts & Uptime Monitoring:** Should an external uptime monitor (e.g., UptimeRobot or Better Stack) ping `/health` to prevent Render Free tier cold starts and alert on downtime?
