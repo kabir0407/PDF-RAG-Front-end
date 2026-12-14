@@ -24,7 +24,7 @@ flowchart TD
     subgraph CloudServices["Free Cloud Services"]
         Clerk["Clerk Auth (Free 10,000 MAU)"]
         Gemini["Google AI Studio (Gemini Free Tier API)"]
-        Storage["Supabase Storage / Cloudflare R2 (Free Tier)"]
+        Storage["Supabase Storage (Free Tier)"]
     end
 
     UI -->|1. Authenticate| ClerkUI
@@ -45,7 +45,7 @@ flowchart TD
 - **Backend Hosting**: [Render.com Web Services (Free Tier)](https://render.com/) or [Hugging Face Spaces (Free Docker Tier)](https://huggingface.co/spaces) — 512 MB RAM, runs FastAPI smoothly.
 - **Vector Database**: **ChromaDB** running locally in Python with persistent SQLite file storage, or [Pinecone Starter](https://www.pinecone.io/) (1 free index).
 - **Authentication**: [Clerk](https://clerk.com/) — 10,000 monthly active users free.
-- **Document Storage**: [Supabase Storage](https://supabase.com/) (1 GB free storage) or [Cloudflare R2](https://www.cloudflare.com/developer-platform/r2/) (10 GB free storage/mo).
+- **Document Storage**: [Supabase Storage](https://supabase.com/) (1 GB free storage).
 
 ---
 
